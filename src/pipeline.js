@@ -34,6 +34,8 @@ export async function run({ label, source, ui = {} }) {
 
     const result = await transcribe(gemini, optimizedPath, {
       model: config.geminiModel,
+      fallbackModel: config.geminiFallbackModel,
+      seconds: opt.optimizedDuration,
       onRetry: r => {
         if (r) retryCount++;
         retry(r);

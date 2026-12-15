@@ -32,6 +32,8 @@ export const config = {
   // Gemini
   geminiApiKey: str('GEMINI_API_KEY'),
   geminiModel: str('GEMINI_MODEL', 'gemini-3.5-flash'),
+  // Answers when the main model is overloaded or too slow.
+  geminiFallbackModel: str('GEMINI_FALLBACK_MODEL', 'gemini-2.5-flash'),
 
   // Concurrency
   maxConcurrent: Math.max(1, int('MAX_CONCURRENT', 4)),

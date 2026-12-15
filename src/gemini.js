@@ -11,6 +11,17 @@ const MAX_RETRIES = 8;
 const BASE_BACKOFF_MS = 1500;
 const MAX_BACKOFF_MS = 30_000;
 
+// The primary model can be overloaded (503) or crawl for hours, and tars stops
+// waiting after about a minute. So it gets one quick retry within a time limit
+// scaled to the audio, and then the fallback model answers instead.
+const PRIMARY_RETRIES = 1;
+const PRIMARY_MIN_MS = 20_000;
+const PRIMARY_MS_PER_AUDIO_SECOND = 500;
+// After a fallback the primary is skipped for a while: an outage lasts hours,
+// and paying the time limit on every message would slow each one down.
+const PRIMARY_PAUSE_MS = 10 * 60 * 1000;
+let primaryPausedUntil = 0;
+
 // Prompt lives in src/prompt.md — edit there, restart the bot to pick up changes.
 const PROMPT_PATH = resolve(dirname(fileURLToPath(import.meta.url)), 'prompt.md');
 const TRANSCRIPTION_PROMPT = readFileSync(PROMPT_PATH, 'utf8').trim();
@@ -35,8 +46,6 @@ export function createClient(apiKey) {
 }
 
 export async function transcribe(client, audioPath, opts = {}) {
-  const { model } = opts;
-
   const uploaded = await withRetry(
     () =>
       client.files.upload({
@@ -48,21 +57,7 @@ export async function transcribe(client, audioPath, opts = {}) {
   opts.onRetry?.(null);
 
   const ready = await waitUntilActive(client, uploaded.name);
-
-  const response = await withRetry(
-    () =>
-      client.models.generateContent({
-        model,
-        contents: [
-          {
-            role: 'user',
-            parts: [{ fileData: { fileUri: ready.uri, mimeType: 'audio/ogg' } }],
-          },
-        ],
-        config: { systemInstruction: TRANSCRIPTION_PROMPT },
-      }),
-    opts.onRetry,
-  );
+  const { response, model, fallbackReason } = await generate(client, ready, opts);
   opts.onRetry?.(null);
 
   client.files.delete({ name: ready.name }).catch(() => {});
@@ -73,11 +68,36 @@ export async function transcribe(client, audioPath, opts = {}) {
   return {
     text: response.text ?? '',
     model,
+    fallbackReason,
     promptTokens: usage.promptTokenCount ?? 0,
     audioTokens: audioModality?.tokenCount ?? 0,
     outputTokens: usage.candidatesTokenCount ?? 0,
     thoughtsTokens: usage.thoughtsTokenCount ?? 0,
   };
+}
+
+// The primary model, or the fallback when the primary is busy or too slow.
+async function generate(client, file, { model, fallbackModel, seconds = 0, onRetry }) {
+  const ask = (name, abortSignal) => () =>
+    client.models.generateContent({
+      model: name,
+      contents: [{ role: 'user', parts: [{ fileData: { fileUri: file.uri, mimeType: 'audio/ogg' } }] }],
+      config: { systemInstruction: TRANSCRIPTION_PROMPT, abortSignal },
+    });
+  if (fallbackModel && Date.now() < primaryPausedUntil) {
+    return { response: await withRetry(ask(fallbackModel), onRetry), model: fallbackModel, fallbackReason: `${model} paused after a recent failure` };
+  }
+  const limitMs = Math.max(PRIMARY_MIN_MS, seconds * PRIMARY_MS_PER_AUDIO_SECOND);
+  const limit = AbortSignal.timeout(limitMs);
+  try {
+    return { response: await withRetry(ask(model, limit), onRetry, PRIMARY_RETRIES), model };
+  } catch (err) {
+    const busy = limit.aborted || RETRYABLE_STATUSES.has(err?.status ?? err?.response?.status);
+    if (!fallbackModel || fallbackModel === model || !busy) throw err;
+    primaryPausedUntil = Date.now() + PRIMARY_PAUSE_MS;
+    const fallbackReason = limit.aborted ? `${model} gave no answer in ${limitMs / 1000}s` : `${model}: ${extractReason(err)}`;
+    return { response: await withRetry(ask(fallbackModel), onRetry), model: fallbackModel, fallbackReason };
+  }
 }
 
 // Gemini's ApiError stringifies as "ApiError: {json}". Pull the human-readable
@@ -120,17 +140,17 @@ async function waitUntilActive(client, name) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function withRetry(fn, onRetry) {
+async function withRetry(fn, onRetry, maxRetries = MAX_RETRIES) {
   let attempt = 0;
   while (true) {
     try {
       return await fn();
     } catch (err) {
       const status = err?.status ?? err?.response?.status;
-      if (!RETRYABLE_STATUSES.has(status) || attempt >= MAX_RETRIES) throw err;
+      if (!RETRYABLE_STATUSES.has(status) || attempt >= maxRetries) throw err;
       attempt++;
       const delayMs = Math.min(BASE_BACKOFF_MS * 2 ** (attempt - 1), MAX_BACKOFF_MS) + Math.random() * BASE_BACKOFF_MS * 0.5;
-      onRetry?.({ attempt, maxRetries: MAX_RETRIES });
+      onRetry?.({ attempt, maxRetries });
       await sleep(delayMs);
     }
   }
