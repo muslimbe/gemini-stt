@@ -5,6 +5,7 @@ import { extractReason } from './gemini.js';
 
 const ts = () => new Date().toLocaleString('sv');
 const fmtRetries = n => (n ? ` · ${n} ${n === 1 ? 'retry' : 'retries'}` : '');
+const fmtFallback = reason => (reason ? ` · fallback (${reason})` : '');
 const optPart = opt => (opt ? ` · ${fmtDuration(opt.originalDuration)} (${fmtBytes(opt.originalSize)}) → ${fmtDuration(opt.optimizedDuration)}` : '');
 const stripModel = m => m.replace('gemini-', '');
 // estimateCost() knows only the models in its PRICING table.
@@ -15,7 +16,7 @@ export const log = line => console.log(`[${ts()}] ${line}`);
 
 export function logSuccess({ label, opt, result, cost, retryCount, jobStart }) {
   const elapsed = (Date.now() - jobStart) / 1000;
-  log(`✓ ${label}${optPart(opt)} · ${stripModel(result.model)} · ${fmtCost(cost)} · ${result.text.length} chars · ${fmtDuration(elapsed)} total${fmtRetries(retryCount)}`);
+  log(`✓ ${label}${optPart(opt)} · ${stripModel(result.model)} · ${fmtCost(cost)} · ${result.text.length} chars · ${fmtDuration(elapsed)} total${fmtRetries(retryCount)}${fmtFallback(result.fallbackReason)}`);
 }
 
 export function logFailure({ label, opt, retryCount, jobStart, err }) {

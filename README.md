@@ -61,6 +61,7 @@ Defaults work; tune in `.env` only if needed.
 - `BOT_TOKEN`, `ADMIN_USER_ID` (required by `bot`) — the bot's token and your Telegram user ID.
 - `TRIM_APP_URL` (optional, `bot`) — the Cho'rtkesar Mini App's HTTPS URL; adds the **✂️ Kesish** button.
 - `GEMINI_MODEL` — `gemini-3.5-flash` (default). Pro models (`gemini-3.1-pro-preview`) need billing on the API key. `gemini-2.5-pro` is closed to new users.
+- `GEMINI_FALLBACK_MODEL` — `gemini-2.5-flash` (default). Used when the main model is overloaded (429/5xx after one quick retry) or gives no answer within 20 s (or half the audio's length, if longer), so a busy model never stalls a transcript for minutes. After such a failure the main model is skipped for 10 minutes.
 - `MAX_CONCURRENT` — simultaneous jobs per service, the rest queue (default 4).
 - `TARS_ATTACHMENTS_DIR` — host path of tars's `data/attachments` (default `../tars/data/attachments`).
 
