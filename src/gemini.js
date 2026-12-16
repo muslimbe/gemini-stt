@@ -87,7 +87,7 @@ async function generate(client, file, { model, fallbackModel, seconds = 0, onRet
   if (fallbackModel && Date.now() < primaryPausedUntil) {
     return { response: await withRetry(ask(fallbackModel), onRetry), model: fallbackModel, fallbackReason: `${model} paused after a recent failure` };
   }
-  const limitMs = Math.max(PRIMARY_MIN_MS, seconds * PRIMARY_MS_PER_AUDIO_SECOND);
+  const limitMs = Math.round(Math.max(PRIMARY_MIN_MS, seconds * PRIMARY_MS_PER_AUDIO_SECOND));
   const limit = AbortSignal.timeout(limitMs);
   try {
     return { response: await withRetry(ask(model, limit), onRetry, PRIMARY_RETRIES), model };
