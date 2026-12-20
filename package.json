@@ -10,7 +10,8 @@
     "start": "node src/server.js",
     "start:bot": "node src/bot.js",
     "dev:start": "env-cmd nodemon src/server.js",
-    "dev:bot": "env-cmd nodemon src/bot.js"
+    "dev:bot": "env-cmd nodemon src/bot.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@google/genai": "^1.52.0",

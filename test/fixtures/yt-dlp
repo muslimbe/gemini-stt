@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+// Stands in for yt-dlp in test/youtube.test.js: the info and the media URL
+// come back, the download can't reach the video host.
+const args = process.argv.slice(2);
+const print = args[args.indexOf('--print') + 1];
+if (print === 'after_move:filepath') {
+  process.stderr.write("ERROR: unable to download video data: Got error: Failed to resolve 'rr5---sn-2oh0j5-53.googlevideo.com' ([Errno -5] Name has no usable address). Giving up after 1 retries\n");
+  process.exit(1);
+}
+if (print.includes('protocol')) {
+  console.log(JSON.stringify({ url: process.env.FAKE_MEDIA_URL, ext: 'webm', protocol: 'https', http_headers: { 'User-Agent': 'test' } }));
+} else {
+  console.log(JSON.stringify({ title: 'Test video', duration: 600 }));
+}
