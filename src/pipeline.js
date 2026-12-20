@@ -15,9 +15,10 @@ const noop = () => {};
 const PART_CONCURRENCY = 3;
 const PART_ATTEMPTS = 2;
 
-// One job, shared by the MCP tools and the bot. `source(tempDir)` resolves to the
-// input file (the bot downloads it into tempDir). `ui` hooks let the bot show
-// progress; the MCP tools pass none. Returns the transcript; throws with the
+// One job, shared by the MCP tools and the bot. `source(tempDir)` resolves to
+// `{ path }` of the input file (the bot downloads it into tempDir), or to
+// `{ transcript }` when there is one already (a YouTube video's subtitles).
+// `ui` hooks let the bot show progress; the MCP tools pass none. Returns the transcript; throws with the
 // reason on failure, after logging it under `label`.
 export async function run({ label, source, ui = {} }) {
   const { queued = noop, optimizing = noop, optimized = noop, retry = noop, splitting = noop, parts = noop, partDone = noop } = ui;
@@ -34,7 +35,11 @@ export async function run({ label, source, ui = {} }) {
 
   try {
     tempDir = await mkdtemp(join(tmpdir(), 'gemini-stt-'));
-    const input = await source(tempDir);
+    const { path: input, transcript } = await source(tempDir);
+    if (transcript) {
+      log(`✓ ${label} · from subtitles · ${transcript.length} chars`);
+      return transcript;
+    }
     const { duration, size } = await probe(input);
 
     if (duration > SPLIT_OVER_SECONDS) {

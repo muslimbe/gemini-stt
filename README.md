@@ -43,7 +43,7 @@ The bot needs its own token from [@BotFather](https://t.me/BotFather), not tars'
 4. The file is uploaded to the Gemini File API; `generateContent` runs with the system instruction from [`src/prompt.md`](src/prompt.md).
 5. The transcript is the tool's result.
 
-`transcribe_youtube` does the same with a YouTube link: [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads the audio (up to 5 hours; live streams are refused), then the pipeline above runs on it.
+`transcribe_youtube` does the same with a YouTube link: [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads the audio (up to 5 hours; live streams are refused), then the pipeline above runs on it. When the uploader added subtitles in the video's own language, those are returned instead, as paragraphs with a timestamp every 5 minutes: they are accurate and instant, though without speaker labels. Auto-generated subtitles are never used.
 
 **Telegram (`bot`)**
 
@@ -71,10 +71,33 @@ Defaults work; tune in `.env` only if needed.
 
 Audio optimization parameters (silence trim, 1.25× speedup, the 2-minute threshold) are hardcoded in [`src/audio.js`](src/audio.js).
 
+## YouTube from a server
+
+From a datacenter IP (Hetzner and the like), YouTube often answers "Sign in to confirm you're not a bot". Two things get past it:
+
+1. **PO tokens**, automatic: the `pot` service ([bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider)) makes the proof-of-origin tokens YouTube asks for, and yt-dlp's plugin in the image fetches them. Its image tag in `docker-compose.yml` and `POT_VERSION` in the `Dockerfile` must match. Tokens help, but often aren't enough on a datacenter IP.
+2. **YouTube cookies**, if the bot still says YouTube wants proof: the cookies of a signed-in YouTube session, see below.
+
+### YouTube cookies
+
+Use a separate, throwaway Google account, not your own: YouTube may block an account used this way. Cookies are a signed-in session, so treat the file like a password; it is in `.gitignore` and `.dockerignore`.
+
+1. In your browser, open a private (incognito) window and sign in to YouTube with that account.
+2. In the same window, open a new tab with youtube.com/robots.txt, export the cookies of youtube.com in Netscape format (for example with the "Get cookies.txt LOCALLY" extension, allowed in private windows), and close the private window right away. Browsing YouTube in it afterwards would replace the session you just exported.
+3. Put the file on the server, next to `docker-compose.yml`:
+
+   ```bash
+   mkdir -p cookies
+   scp cookies.txt server:gemini-stt/cookies/youtube.txt   # from your computer
+   sudo chown 1000 cookies/youtube.txt && chmod 600 cookies/youtube.txt   # on the server: the services run as user 1000
+   ```
+
+The file is read on every link, so no restart is needed. Each job uses its own copy, since yt-dlp updates cookies as it goes. When the bot says the cookies have expired, repeat these steps. See also yt-dlp's [guide to exporting YouTube cookies](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+
 ## Limits
 
 - Both tars and the bot download through Telegram's cloud Bot API, so files sent to them cap at 20 MB. YouTube links have no size cap, only the 5-hour one.
-- YouTube changes its site often and sometimes asks servers to prove they aren't bots. When downloads start failing, rebuild with `docker compose build --no-cache` to get the latest yt-dlp; the error yt-dlp gives is shown as-is.
+- YouTube changes its site often. When downloads start failing with an error other than the bot check, raise `YTDLP_VERSION` in the [`Dockerfile`](Dockerfile) to the newest [release](https://pypi.org/project/yt-dlp/) and run `docker compose up -d --build`.
 - Speaker labels restart in each part of a long recording, so "Speaker 1" in one part may be "Speaker 2" in the next.
 - The bot retries Telegram calls and file downloads that fail on the network (up to 4 tries, 1–4 s apart); an error from Telegram itself is shown, not retried.
 - tars ends a turn that shows no activity for 10 minutes (`TARS_LIVENESS_TIMEOUT_SECONDS`), which bounds how long one transcription may take.

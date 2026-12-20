@@ -6,11 +6,16 @@ services:
     build: .
     restart: unless-stopped
     env_file: .env
+    environment:
+      POT_PROVIDER_URL: http://pot:4416
     volumes:
       # tars's inbound attachments, read-only, at the same path as inside the
       # tars container (MEDIA_DIR), so marker paths work here verbatim.
       - ${TARS_ATTACHMENTS_DIR:-../tars/data/attachments}:/app/data/attachments:ro
-    networks: [tars]
+      - ./cookies:/app/cookies:ro
+    # default: to reach `pot`.
+    networks: [tars, default]
+    depends_on: [pot]
 
   # Standalone Telegram bot: send it a voice note, get a transcript back.
   bot:
@@ -18,8 +23,22 @@ services:
     restart: unless-stopped
     env_file: .env
     command: ["node", "src/bot.js"]
+    environment:
+      POT_PROVIDER_URL: http://pot:4416
     volumes:
       - bot-data:/app/data
+      # YouTube cookies (cookies/youtube.txt), optional; see README.
+      - ./cookies:/app/cookies:ro
+    depends_on: [pot]
+
+  # Makes the PO tokens YouTube asks servers for, so yt-dlp gets past "confirm
+  # you're not a bot" without signing in. Unauthenticated, so it publishes no
+  # port: only the two services above reach it. Its version must match the
+  # plugin's in the Dockerfile.
+  pot:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    restart: unless-stopped
+    init: true
 
 volumes:
   # The bot's allowlist (data/access.json).

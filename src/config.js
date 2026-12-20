@@ -35,6 +35,11 @@ export const config = {
   // Answers when the main model is overloaded or too slow.
   geminiFallbackModel: str('GEMINI_FALLBACK_MODEL', 'gemini-2.5-flash'),
 
+  // YouTube. The bgutil PO token provider's URL (the compose `pot` service); empty
+  // means yt-dlp goes without. The cookies file is used only when it exists.
+  potProviderUrl: str('POT_PROVIDER_URL', ''),
+  youtubeCookiesFile: str('YTDLP_COOKIES_FILE', '/app/cookies/youtube.txt'),
+
   // Concurrency
   maxConcurrent: Math.max(1, int('MAX_CONCURRENT', 4)),
 };
