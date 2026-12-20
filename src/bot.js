@@ -11,6 +11,7 @@ import { log } from './logger.js';
 import { withRetry } from './network.js';
 import * as status from './status.js';
 import { trimUrl } from './trim.js';
+import { findYoutubeUrl, downloadYoutube } from './youtube.js';
 
 const cfg = botConfig();
 
@@ -36,7 +37,7 @@ bot.telegram.callApi = (method, ...args) =>
 // DM-only: silently drop anything from groups/channels.
 bot.use((ctx, next) => (ctx.chat?.type === 'private' ? next() : undefined));
 
-const WELCOME = 'Send me a voice note, audio file, or video. I will transcribe and reply.';
+const WELCOME = 'Send me a voice note, audio file, video, or a YouTube link. I will transcribe and reply.';
 
 const fmtWhoami = (u, allowed) => `ID: ${u.id}\nUsername: @${u.username ?? '(none)'}\nStatus: ${allowed ? 'authorized ✓' : 'not authorized — contact the admin'}`;
 
@@ -108,6 +109,14 @@ bot.on(message('document'), ctx => {
   return offer(ctx, d, 'file');
 });
 
+// A YouTube link starts right away: transcribing is the only thing to do with it.
+// Fire-and-forget, like the "Transcribe" button below.
+bot.on(message('text'), ctx => {
+  const url = findYoutubeUrl(ctx.message.text);
+  if (!url) return ctx.reply(WELCOME);
+  void handle(ctx, (ui, dir, progress) => fromYoutube(url, ui, dir, progress), ctx.message.message_id);
+});
+
 const CHOOSE = 'Nima qilamiz?';
 const TRANSCRIBE = 'transcribe';
 const transcribeRow = [{ text: "📝 Matnga o'girish", callback_data: TRANSCRIBE }];
@@ -149,18 +158,19 @@ bot.action(TRANSCRIBE, async ctx => {
   await ctx.answerCbQuery();
   const rows = (msg.reply_markup?.inline_keyboard ?? []).filter(row => row[0]?.callback_data !== TRANSCRIBE);
   await ctx.editMessageReplyMarkup({ inline_keyboard: rows }).catch(() => {});
-  void handle(ctx, file, msg.reply_to_message.message_id);
+  void handle(ctx, (ui, dir) => download(ctx, file, ui, dir), msg.reply_to_message.message_id);
 });
 
 // One status message per job, edited as it moves along; the transcript is a
-// reply to the user's file. Never rejects: every failure ends up in the status
-// message or the log.
-async function handle(ctx, file, replyTo) {
+// reply to the user's file or link. `getInput(ui, dir, progress)` puts the input
+// in dir and resolves to its path. Never rejects: every failure ends up in the
+// status message or the log.
+async function handle(ctx, getInput, replyTo) {
   const ui = status.createStatus(ctx);
-  const progress = { block: '', retry: null };
+  const progress = { block: '', retry: null, done: 0, caption: undefined };
   let text;
   try {
-    text = await run({ label: userTag(ctx.from), source: dir => download(ctx, file, ui, dir), ui: hooks(ui, progress) });
+    text = await run({ label: userTag(ctx.from), source: dir => getInput(ui, dir, progress), ui: hooks(ui, progress) });
   } catch (err) {
     ui.stopTicker();
     await ui.finish(status.failure(progress.block, err?.message ?? String(err))).catch(() => {});
@@ -168,7 +178,7 @@ async function handle(ctx, file, replyTo) {
   }
   ui.stopTicker();
   try {
-    await sendTranscript(ctx, text, replyTo);
+    await sendTranscript(ctx, text, replyTo, progress.caption);
     await ui.finish(progress.block);
   } catch (err) {
     log(`✗ ${userTag(ctx.from)} · transcript not delivered: ${err?.message ?? err}`);
@@ -179,6 +189,14 @@ async function download(ctx, file, ui, dir) {
   await ui.show(status.DOWNLOADING);
   const path = join(dir, 'input');
   await downloadFile(ctx.telegram, file.file_id, path);
+  return path;
+}
+
+// The video's title goes on the transcript file, since the status message moves on.
+async function fromYoutube(url, ui, dir, progress) {
+  await ui.show(status.YOUTUBE_INFO);
+  const { path, title } = await downloadYoutube(url, dir, info => ui.show(status.youtubeDownloading(info)));
+  progress.caption = `🎬 ${title}`;
   return path;
 }
 
@@ -194,13 +212,21 @@ const hooks = (ui, progress) => ({
   retry: r => {
     progress.retry = r;
   },
+  splitting: () => ui.show(status.SPLITTING),
+  parts: (duration, count) => {
+    progress.block = status.partsBlock(duration, count);
+    ui.startTicker(() => status.transcribingParts(progress.block, progress.done, count));
+  },
+  partDone: done => {
+    progress.done = done;
+  },
 });
 
-function sendTranscript(ctx, text, replyTo) {
+function sendTranscript(ctx, text, replyTo, caption) {
   const extra = { reply_parameters: { message_id: replyTo } };
   const output = fmtOutput(text, randomBytes(3).toString('hex'));
   if (output.kind === 'message') return ctx.reply(output.text, extra);
-  return ctx.replyWithDocument(Input.fromBuffer(Buffer.from(output.content), output.filename), extra);
+  return ctx.replyWithDocument(Input.fromBuffer(Buffer.from(output.content), output.filename), { ...extra, caption });
 }
 
 // Graceful shutdown

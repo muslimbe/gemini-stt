@@ -1,13 +1,14 @@
 # gemini-stt
 
-Voice, audio and video transcription with Gemini, in two forms from one codebase:
+Voice, audio, video and YouTube transcription with Gemini, in two forms from one codebase:
 
-- **`stt`** — an MCP server for the [tars](https://github.com/muslimbe/tars) bot, with one tool, `transcribe`: give it the path of a file tars received, get back the transcript.
-- **`bot`** — a standalone Telegram bot: send it a voice note, audio or video, get the transcript as a reply.
+- **`stt`** — an MCP server for the [tars](https://github.com/muslimbe/tars) bot, with two tools: `transcribe` takes the path of a file tars received, `transcribe_youtube` takes a YouTube link; both return the transcript.
+- **`bot`** — a standalone Telegram bot: send it a voice note, audio, video or a YouTube link, get the transcript as a reply.
 
 Both share the same pipeline:
 
 - **Audio optimization** — silence trim + speedup + Opus re-encode. ~30–40% cheaper Gemini calls on recordings of 2 minutes and longer; shorter clips are only re-encoded, since trimming them costs accuracy.
+- **Long recordings in parts** — anything over 30 minutes is split into ~20-minute parts at pauses, transcribed 3 at a time, and joined into one transcript with each part's start time (`[1:20:05]`). A part that fails is retried once; if it still fails, the transcript marks the gap instead of losing the rest.
 - **Speaker diarization**, Uzbek/Russian/English code-switching (configured in [`src/prompt.md`](src/prompt.md)).
 
 ## Setup
@@ -42,12 +43,15 @@ The bot needs its own token from [@BotFather](https://t.me/BotFather), not tars'
 4. The file is uploaded to the Gemini File API; `generateContent` runs with the system instruction from [`src/prompt.md`](src/prompt.md).
 5. The transcript is the tool's result.
 
+`transcribe_youtube` does the same with a YouTube link: [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads the audio (up to 5 hours; live streams are refused), then the pipeline above runs on it.
+
 **Telegram (`bot`)**
 
 1. You send a voice note, audio, video, video note, or an audio/video document.
 2. The bot asks what to do, with two buttons: **📝 Matnga o'girish** (transcribe) and **✂️ Kesish** (cut). Nothing starts on its own.
 3. Transcribe: one status message edited as the job moves (queued, downloading, optimizing, transcribing), then the transcript as a reply to your file — a message, or `transcript-<id>.txt` when it's too long for one.
-4. Cut: opens the [Cho'rtkesar](https://github.com/muslimbe/chortkesar) Mini App with that file (set `TRIM_APP_URL`; it runs on this bot's token). Over 20 MB, Telegram won't hand the file to bots, so the Mini App opens its own file picker.
+4. A YouTube link starts transcribing right away: the status message shows the video's title, the download, then `N/M parts done`; the transcript comes back as `transcript-<id>.txt` with the title as its caption.
+5. Cut: opens the [Cho'rtkesar](https://github.com/muslimbe/chortkesar) Mini App with that file (set `TRIM_APP_URL`; it runs on this bot's token). Over 20 MB, Telegram won't hand the file to bots, so the Mini App opens its own file picker.
 
 Only the admin and allowlisted users get answers; anyone else is told once that they aren't authorized, with their ID to pass to the admin. `/whoami` shows anyone their ID. The admin manages the list with `/allow <id>`, `/deny <id>` and `/list`; it is kept in the `bot-data` docker volume.
 
@@ -69,6 +73,8 @@ Audio optimization parameters (silence trim, 1.25× speedup, the 2-minute thresh
 
 ## Limits
 
-- Both tars and the bot download through Telegram's cloud Bot API, so inputs cap at 20 MB.
+- Both tars and the bot download through Telegram's cloud Bot API, so files sent to them cap at 20 MB. YouTube links have no size cap, only the 5-hour one.
+- YouTube changes its site often and sometimes asks servers to prove they aren't bots. When downloads start failing, rebuild with `docker compose build --no-cache` to get the latest yt-dlp; the error yt-dlp gives is shown as-is.
+- Speaker labels restart in each part of a long recording, so "Speaker 1" in one part may be "Speaker 2" in the next.
 - The bot retries Telegram calls and file downloads that fail on the network (up to 4 tries, 1–4 s apart); an error from Telegram itself is shown, not retried.
 - tars ends a turn that shows no activity for 10 minutes (`TARS_LIVENESS_TIMEOUT_SECONDS`), which bounds how long one transcription may take.

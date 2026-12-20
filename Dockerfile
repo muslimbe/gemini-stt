@@ -1,6 +1,11 @@
 FROM node:24-alpine
 
-RUN apk add --no-cache ffmpeg
+RUN apk add --no-cache ffmpeg python3
+
+# yt-dlp for YouTube links: the official release, which bundles the scripts it
+# runs on node to solve YouTube's player challenges. YouTube changes often, so
+# when downloads start failing, rebuild with --no-cache to get the latest.
+ADD --chmod=755 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp /usr/local/bin/yt-dlp
 
 WORKDIR /app
 

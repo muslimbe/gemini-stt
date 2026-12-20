@@ -9,12 +9,18 @@ import { config } from './config.js';
 import { run } from './pipeline.js';
 import { extractReason } from './gemini.js';
 import { log } from './logger.js';
+import { findYoutubeUrl, downloadYoutube } from './youtube.js';
 
 const TOOL_DESC =
   'Transcribe a voice note, audio file or video the user sent. Pass the absolute path from its ' +
   '`[attachment: <path> type=audio/… | video/…]` marker. Handles Uzbek, Russian and English (code-switching ' +
   'included) and labels speakers when there is more than one. Returns the transcript text. ' +
   'Takes roughly 10–60 s per few minutes of audio.';
+
+const YOUTUBE_DESC =
+  'Transcribe a YouTube video from its link (youtube.com or youtu.be), up to 5 hours long. Same languages and ' +
+  'speaker labels as `transcribe`. Recordings over 30 minutes are transcribed in parts, each starting with its ' +
+  'timestamp in the video, like `[1:20:05]`. Takes a few minutes for an hour of video.';
 
 // Only files under MEDIA_DIR (the bot's attachments, mounted read-only) may be read.
 async function resolveMedia(path) {
@@ -31,7 +37,7 @@ async function resolveMedia(path) {
 
 // Stateless: a fresh server per request, so nothing is shared between calls.
 function createMcp() {
-  const mcp = new McpServer({ name: 'gemini-stt', version: '0.2.0' });
+  const mcp = new McpServer({ name: 'gemini-stt', version: '0.3.0' });
   mcp.registerTool(
     'transcribe',
     {
@@ -42,6 +48,23 @@ function createMcp() {
       try {
         const input = await resolveMedia(path);
         const text = await run({ label: basename(input), source: () => input });
+        return { content: [{ type: 'text', text }] };
+      } catch (err) {
+        return { content: [{ type: 'text', text: `Transcription failed: ${extractReason(err)}` }], isError: true };
+      }
+    },
+  );
+  mcp.registerTool(
+    'transcribe_youtube',
+    {
+      description: YOUTUBE_DESC,
+      inputSchema: { url: z.string().describe('The YouTube video link.') },
+    },
+    async ({ url }) => {
+      const link = findYoutubeUrl(url);
+      if (!link) return { content: [{ type: 'text', text: `Not a YouTube link: ${url}` }], isError: true };
+      try {
+        const text = await run({ label: link, source: async dir => (await downloadYoutube(link, dir)).path });
         return { content: [{ type: 'text', text }] };
       } catch (err) {
         return { content: [{ type: 'text', text: `Transcription failed: ${extractReason(err)}` }], isError: true };

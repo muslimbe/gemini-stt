@@ -10,6 +10,14 @@ export function queued(pos) {
 
 export const DOWNLOADING = '📥 Downloading from Telegram…';
 export const OPTIMIZING = '🔧 Optimizing audio…';
+export const YOUTUBE_INFO = '🔗 Looking up the YouTube video…';
+export const SPLITTING = '✂️ Finding pauses to split the audio into parts…';
+
+export const youtubeDownloading = ({ title, duration }) => `🎬 ${title}${duration ? ` (${fmtDuration(duration)})` : ''}\n\n📥 Downloading from YouTube…`;
+
+export const partsBlock = (duration, count) => `✂️ ${fmtDuration(duration)} → ${count} parts`;
+
+export const transcribingParts = (block, done, total) => `${block}\n\n🎙 Transcribing… ${done}/${total} parts done`;
 
 export const optimizedBlock = opt =>
   `🔧 Optimized\n${fmtDuration(opt.originalDuration)} → ${fmtDuration(opt.optimizedDuration)} (-${(opt.durationSavings * 100).toFixed(0)}%)\n${fmtBytes(opt.originalSize)} → ${fmtBytes(opt.optimizedSize)}`;
