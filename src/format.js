@@ -9,6 +9,15 @@ export function fmtDuration(seconds) {
   return `${sec}s`;
 }
 
+// Where a part starts in the original recording, YouTube-style: 1:02:03, 2:03.
+export function fmtClock(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  const pad = n => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
+
 export function fmtBytes(bytes) {
   if (bytes == null) return '?';
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
