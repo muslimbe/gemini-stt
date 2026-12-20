@@ -9,7 +9,7 @@ import { config } from './config.js';
 import { run } from './pipeline.js';
 import { extractReason } from './gemini.js';
 import { log } from './logger.js';
-import { findYoutubeUrl, downloadYoutube } from './youtube.js';
+import { findYoutubeUrl, fetchYoutube } from './youtube.js';
 
 const TOOL_DESC =
   'Transcribe a voice note, audio file or video the user sent. Pass the absolute path from its ' +
@@ -20,7 +20,8 @@ const TOOL_DESC =
 const YOUTUBE_DESC =
   'Transcribe a YouTube video from its link (youtube.com or youtu.be), up to 5 hours long. Same languages and ' +
   'speaker labels as `transcribe`. Recordings over 30 minutes are transcribed in parts, each starting with its ' +
-  'timestamp in the video, like `[1:20:05]`. Takes a few minutes for an hour of video.';
+  'timestamp in the video, like `[1:20:05]`. When the uploader added subtitles in the video\'s language, ' +
+  'they are returned instead (no speaker labels, but instant). Takes a few minutes for an hour of video.';
 
 // Only files under MEDIA_DIR (the bot's attachments, mounted read-only) may be read.
 async function resolveMedia(path) {
@@ -47,7 +48,7 @@ function createMcp() {
     async ({ path }) => {
       try {
         const input = await resolveMedia(path);
-        const text = await run({ label: basename(input), source: () => input });
+        const text = await run({ label: basename(input), source: () => ({ path: input }) });
         return { content: [{ type: 'text', text }] };
       } catch (err) {
         return { content: [{ type: 'text', text: `Transcription failed: ${extractReason(err)}` }], isError: true };
@@ -64,7 +65,7 @@ function createMcp() {
       const link = findYoutubeUrl(url);
       if (!link) return { content: [{ type: 'text', text: `Not a YouTube link: ${url}` }], isError: true };
       try {
-        const text = await run({ label: link, source: async dir => (await downloadYoutube(link, dir)).path });
+        const text = await run({ label: link, source: dir => fetchYoutube(link, dir) });
         return { content: [{ type: 'text', text }] };
       } catch (err) {
         return { content: [{ type: 'text', text: `Transcription failed: ${extractReason(err)}` }], isError: true };

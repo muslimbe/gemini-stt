@@ -4,3 +4,6 @@ npm-debug.log
 data/
 *.log
 .DS_Store
+# YouTube cookies: a signed-in session, never commit.
+cookies/
+*cookies*.txt

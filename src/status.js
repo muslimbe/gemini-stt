@@ -11,6 +11,7 @@ export function queued(pos) {
 export const DOWNLOADING = '📥 Downloading from Telegram…';
 export const OPTIMIZING = '🔧 Optimizing audio…';
 export const YOUTUBE_INFO = '🔗 Looking up the YouTube video…';
+export const FROM_SUBTITLES = "📝 Taken from the video's own subtitles";
 export const SPLITTING = '✂️ Finding pauses to split the audio into parts…';
 
 export const youtubeDownloading = ({ title, duration }) => `🎬 ${title}${duration ? ` (${fmtDuration(duration)})` : ''}\n\n📥 Downloading from YouTube…`;

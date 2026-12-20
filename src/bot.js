@@ -11,7 +11,7 @@ import { log } from './logger.js';
 import { withRetry } from './network.js';
 import * as status from './status.js';
 import { trimUrl } from './trim.js';
-import { findYoutubeUrl, downloadYoutube } from './youtube.js';
+import { findYoutubeUrl, fetchYoutube } from './youtube.js';
 
 const cfg = botConfig();
 
@@ -162,8 +162,8 @@ bot.action(TRANSCRIBE, async ctx => {
 });
 
 // One status message per job, edited as it moves along; the transcript is a
-// reply to the user's file or link. `getInput(ui, dir, progress)` puts the input
-// in dir and resolves to its path. Never rejects: every failure ends up in the
+// reply to the user's file or link. `getInput(ui, dir, progress)` resolves to
+// what pipeline.run's `source` does. Never rejects: every failure ends up in the
 // status message or the log.
 async function handle(ctx, getInput, replyTo) {
   const ui = status.createStatus(ctx);
@@ -189,15 +189,16 @@ async function download(ctx, file, ui, dir) {
   await ui.show(status.DOWNLOADING);
   const path = join(dir, 'input');
   await downloadFile(ctx.telegram, file.file_id, path);
-  return path;
+  return { path };
 }
 
 // The video's title goes on the transcript file, since the status message moves on.
 async function fromYoutube(url, ui, dir, progress) {
   await ui.show(status.YOUTUBE_INFO);
-  const { path, title } = await downloadYoutube(url, dir, info => ui.show(status.youtubeDownloading(info)));
-  progress.caption = `🎬 ${title}`;
-  return path;
+  const video = await fetchYoutube(url, dir, info => ui.show(status.youtubeDownloading(info)));
+  progress.caption = `🎬 ${video.title}`;
+  if (video.transcript) progress.block = status.FROM_SUBTITLES;
+  return video;
 }
 
 // Pipeline progress → status message. Queue position is cosmetic, so its send

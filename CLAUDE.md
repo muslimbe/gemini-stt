@@ -34,9 +34,9 @@ Fewer lines is the _last_ goal, not the first. If a refactor makes the file shor
 
 - Two entry points over one pipeline ([src/pipeline.js](src/pipeline.js)): an MCP server (streamable HTTP, stateless) with two tools, `transcribe` and `transcribe_youtube`, used by the tars bot ([src/server.js](src/server.js)), and a standalone Telegram bot ([src/bot.js](src/bot.js)). Compose runs them as two services, `stt` and `bot`, from one image.
 - Prompt at [src/prompt.md](src/prompt.md) is read once at startup. Restart the service after editing.
-- The only persistent state is the bot's allowlist (`data/access.json`, in the `bot-data` volume); the rest are temp working files. Logs go to stdout (`docker compose logs`).
+- The only persistent state is the bot's allowlist (`data/access.json`, in the `bot-data` volume) and the optional YouTube cookies (`cookies/youtube.txt`, mounted read-only); the rest are temp working files. Logs go to stdout (`docker compose logs`).
 - The MCP server reads files only under `MEDIA_DIR` — tars's `data/attachments`, mounted read-only at the same path as in the tars container.
 - The bot uses the cloud Bot API (20 MB download cap). Media handlers are fire-and-forget so a long job doesn't block Telegraf's update loop.
 - Video is supported by extracting the audio track via ffmpeg (`-vn`).
-- YouTube links go through yt-dlp ([src/youtube.js](src/youtube.js)), which runs on node for YouTube's player challenges. Only YouTube hosts are accepted, since yt-dlp would fetch any URL.
+- YouTube links go through yt-dlp ([src/youtube.js](src/youtube.js)), which runs on node for YouTube's player challenges. Only YouTube hosts are accepted, since yt-dlp would fetch any URL. Against YouTube's bot check it gets PO tokens from the compose `pot` service and, when `cookies/youtube.txt` exists, a signed-in session's cookies. The uploader's own subtitles in the video's language, when there are any, are returned instead of a Gemini transcript.
 - Recordings over 30 minutes are split at pauses into ~20-minute parts ([src/audio.js](src/audio.js)), each optimized and sent to Gemini on its own; one request on hours of audio comes back cut off.
