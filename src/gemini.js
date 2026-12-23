@@ -106,7 +106,7 @@ export function extractReason(err) {
   const status = err?.status ?? err?.response?.status;
   let msg = err?.message ?? String(err);
   try {
-    const parsed = JSON.parse(msg.slice(msg.indexOf(':') + 1).trim());
+    const parsed = JSON.parse(msg.slice(msg.indexOf('{')));
     if (parsed?.error?.message) msg = parsed.error.message;
   } catch {}
   msg = msg.split('\n')[0].slice(0, 200);

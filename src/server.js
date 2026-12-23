@@ -9,6 +9,7 @@ import { config } from './config.js';
 import { run } from './pipeline.js';
 import { extractReason } from './gemini.js';
 import { log } from './logger.js';
+import { speak, toAac } from './speech.js';
 import { findYoutubeUrl, fetchYoutube } from './youtube.js';
 
 const TOOL_DESC =
@@ -75,8 +76,45 @@ function createMcp() {
   return mcp;
 }
 
+// Speech for tars's release clips, plain HTTP: the caller is code, not the model.
+//   POST /speech {"lines", "voice"} → {"lines"}: each as base64 24 kHz mono 16-bit PCM
+//   POST /aac    such PCM           → AAC (ADTS)
+const speechArgs = z.object({ lines: z.array(z.string().trim().min(1).max(500)).min(1).max(20), voice: z.string().regex(/^[A-Za-z]+$/) });
+const MAX_BODY = 32 * 1024 * 1024; // 11 minutes of PCM
+
+const speechRoutes = {
+  '/speech': {
+    type: 'application/json',
+    run: async body => JSON.stringify({ lines: (await speak(speechArgs.parse(JSON.parse(body)))).map(pcm => pcm.toString('base64')) }),
+  },
+  '/aac': { type: 'audio/aac', run: toAac },
+};
+
+async function answerSpeech({ type, run }, req, res) {
+  try {
+    const out = await run(await readBody(req));
+    res.writeHead(200, { 'Content-Type': type }).end(out);
+  } catch (err) {
+    log(`✗ ${req.url}: ${extractReason(err)}`);
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end(extractReason(err));
+  }
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new Error('The request is too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 const server = createServer(async (req, res) => {
-  if (req.url !== '/mcp') return res.writeHead(404).end();
+  const speech = Object.hasOwn(speechRoutes, req.url) && speechRoutes[req.url];
+  if (speech && req.method === 'POST') return answerSpeech(speech, req, res);
+  if (req.url !== '/mcp' && !speech) return res.writeHead(404).end();
   if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
   const mcp = createMcp();
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
