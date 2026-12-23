@@ -15,8 +15,8 @@ import { findYoutubeUrl, fetchYoutube } from './youtube.js';
 
 const cfg = botConfig();
 
-// The cloud Bot API's getFile limit.
-const MAX_DOWNLOAD = 20 * 1024 * 1024;
+// getFile's limit: a local Bot API server has none, so there it is what a user can send (2 GB).
+const MAX_DOWNLOAD = (cfg.telegramApiRoot ? 2000 : 20) * 1024 * 1024;
 
 const isAdmin = id => id === cfg.adminUserId;
 const isAllowed = id => isAdmin(id) || allowlist.has(id);
@@ -24,6 +24,7 @@ const userTag = u => `${u.username ? `@${u.username}` : [u.first_name, u.last_na
 
 const bot = new Telegraf(cfg.botToken, {
   handlerTimeout: 60 * 60 * 1000, // media handlers are fire-and-forget, so this only guards command replies; keep it above the undici timeouts (config.js) so a stalled Telegram call times out there first
+  telegram: cfg.telegramApiRoot ? { apiRoot: cfg.telegramApiRoot } : {},
 });
 
 // Every Bot API call (replies, status edits, getFile) retries network failures.
@@ -121,7 +122,7 @@ const CHOOSE = 'Nima qilamiz?';
 const TRANSCRIBE = 'transcribe';
 const transcribeRow = [{ text: "📝 Matnga o'girish", callback_data: TRANSCRIBE }];
 
-// The "Cut" button opens the Mini App with this file; over Telegram's 20 MB
+// The "Cut" button opens the Mini App with this file; over Telegram's
 // download cap it opens the Mini App's own file picker instead.
 function cutRow(ctx, file, fallbackName) {
   if (!cfg.trimAppUrl) return [];
@@ -134,7 +135,7 @@ function cutRow(ctx, file, fallbackName) {
 
 function offer(ctx, file, fallbackName) {
   const tooBig = file.file_size > MAX_DOWNLOAD;
-  const text = tooBig ? `${CHOOSE}\n\nFayl ${fmtBytes(file.file_size)}: Telegram botga 20 MB gacha beradi, shuning uchun matnga o'girib bo'lmaydi. Kesish uchun faylni ilovada qayta tanlang.` : CHOOSE;
+  const text = tooBig ? `${CHOOSE}\n\nFayl ${fmtBytes(file.file_size)}: Telegram botga ${MAX_DOWNLOAD / 1024 / 1024} MB gacha beradi, shuning uchun matnga o'girib bo'lmaydi. Kesish uchun faylni ilovada qayta tanlang.` : CHOOSE;
   const rows = [...(tooBig ? [] : [transcribeRow]), ...cutRow(ctx, file, fallbackName)];
   if (!rows.length) return ctx.reply(text, { reply_parameters: { message_id: ctx.message.message_id } });
   return ctx.reply(text, { reply_parameters: { message_id: ctx.message.message_id }, reply_markup: { inline_keyboard: rows } });
