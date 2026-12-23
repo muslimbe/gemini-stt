@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,10 @@ process.env.GEMINI_API_KEY ||= 'test';
 // A fake yt-dlp whose download can't reach the video host (test/fixtures/yt-dlp).
 process.env.PATH = `${fileURLToPath(new URL('./fixtures', import.meta.url))}:${process.env.PATH}`;
 process.env.FAKE_MEDIA_URL = MEDIA_URL;
+const COOKIES_DIR = await mkdtemp(join(tmpdir(), 'gemini-stt-test-'));
+after(() => rm(COOKIES_DIR, { recursive: true, force: true }));
+const COOKIES_FILE = join(COOKIES_DIR, 'youtube.txt');
+process.env.YTDLP_COOKIES_FILE = COOKIES_FILE;
 const { fallbackUrl, downloadMedia, findYoutubeUrl, fetchYoutube } = await import('../src/youtube.js');
 
 // Replaces fetch for one test: `serve(url, range)` returns a Response or throws.
@@ -60,6 +64,36 @@ test('fetchYoutube: yt-dlp cannot reach the video host, the fallback host serves
 test('fetchYoutube: when no host answers, a short message says to try again later', async t => {
   mockFetch(t, unreachable);
   await assert.rejects(fetchYoutube('https://youtu.be/7XLU577l0Pk', await tempDir(t)), { message: 'YouTube serveri javob bermadi. Birozdan keyin havolani qayta yuboring.' });
+});
+
+// Runs one job that starts with the cookies `before`, while YouTube turns them
+// into `refreshed`; returns what the cookies file holds afterwards.
+async function cookiesAfterJob(t, before, refreshed, duringJob = () => {}) {
+  await writeFile(COOKIES_FILE, before);
+  process.env.FAKE_COOKIES = refreshed;
+  t.after(async () => {
+    delete process.env.FAKE_COOKIES;
+    await rm(COOKIES_FILE, { force: true });
+  });
+  mockFetch(t, (url, range) => ranges(Buffer.from('audio'))(range));
+  await fetchYoutube('https://youtu.be/7XLU577l0Pk', await tempDir(t), duringJob);
+  assert.deepEqual(await readdir(COOKIES_DIR), ['youtube.txt']);
+  return readFile(COOKIES_FILE, 'utf8');
+}
+const cookie = (name, value) => `.youtube.com\tTRUE\t/\tTRUE\t0\t${name}\t${value}\n`;
+const SIGNED_IN = cookie('LOGIN_INFO', 'a') + cookie('SIDCC', 'old');
+const REFRESHED = cookie('LOGIN_INFO', 'a') + cookie('SIDCC', 'new');
+
+test('fetchYoutube saves the cookies YouTube refreshed', async t => {
+  assert.equal(await cookiesAfterJob(t, SIGNED_IN, REFRESHED), REFRESHED);
+});
+
+test('fetchYoutube keeps the cookies file when YouTube signed the session out', async t => {
+  assert.equal(await cookiesAfterJob(t, SIGNED_IN, cookie('YSC', 'x')), SIGNED_IN);
+});
+
+test('fetchYoutube keeps cookies exported while a job was running', async t => {
+  assert.equal(await cookiesAfterJob(t, SIGNED_IN, REFRESHED, () => writeFile(COOKIES_FILE, 'new export')), 'new export');
 });
 
 test('fallbackUrl builds rr<fvip>---<second mn> with fallback_count=1', () => {

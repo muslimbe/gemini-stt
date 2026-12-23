@@ -119,10 +119,10 @@ Use a separate, throwaway Google account, not your own: YouTube may block an acc
    ```bash
    mkdir -p cookies
    scp cookies.txt server:gemini-stt/cookies/youtube.txt   # from your computer
-   sudo chown 1000 cookies/youtube.txt && chmod 600 cookies/youtube.txt   # on the server: the services run as user 1000
+   sudo chown -R 1000 cookies && sudo chmod 600 cookies/youtube.txt   # on the server: the services run as user 1000
    ```
 
-The file is read on every link, so no restart is needed. Each job uses its own copy, since yt-dlp updates cookies as it goes. When the bot says the cookies have expired, repeat these steps. See also yt-dlp's [guide to exporting YouTube cookies](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
+The file is read on every link, so no restart is needed. When YouTube refreshes the cookies during a job, the new ones are saved to the file, so it must stay writable for user 1000. When the bot says the cookies have expired, repeat these steps. See also yt-dlp's [guide to exporting YouTube cookies](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
 
 ## Limits
 

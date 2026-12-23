@@ -12,7 +12,7 @@ services:
       # tars's inbound attachments, read-only, at the same path as inside the
       # tars container (MEDIA_DIR), so marker paths work here verbatim.
       - ${TARS_ATTACHMENTS_DIR:-../tars/data/attachments}:/app/data/attachments:ro
-      - ./cookies:/app/cookies:ro
+      - ./cookies:/app/cookies
     # default: to reach `pot`.
     networks: [tars, default]
     depends_on: [pot]
@@ -27,8 +27,9 @@ services:
       POT_PROVIDER_URL: http://pot:4416
     volumes:
       - bot-data:/app/data
-      # YouTube cookies (cookies/youtube.txt), optional; see README.
-      - ./cookies:/app/cookies:ro
+      # YouTube cookies (cookies/youtube.txt), optional; see README. Writable:
+      # YouTube refreshes them, and the new ones are saved.
+      - ./cookies:/app/cookies
       # Files the local Bot API server saved, at the paths it answers with.
       - tgapi-data:/var/lib/telegram-bot-api:ro
     # The group those files belong to (telegram-bot-api in the tgapi image).

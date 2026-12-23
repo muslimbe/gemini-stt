@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Stands in for yt-dlp in test/youtube.test.js: the info and the media URL
-// come back, the download can't reach the video host.
+// come back, the download can't reach the video host. FAKE_COOKIES is what
+// YouTube turned the cookies into.
+import { writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
+if (process.env.FAKE_COOKIES) writeFileSync(args[args.indexOf('--cookies') + 1], process.env.FAKE_COOKIES);
 const print = args[args.indexOf('--print') + 1];
 if (print === 'after_move:filepath') {
   process.stderr.write("ERROR: unable to download video data: Got error: Failed to resolve 'rr5---sn-2oh0j5-53.googlevideo.com' ([Errno -5] Name has no usable address). Giving up after 1 retries\n");
