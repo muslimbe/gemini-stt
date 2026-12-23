@@ -8,6 +8,7 @@ const exec = promisify(execFile);
 const gemini = createClient(config.geminiApiKey);
 
 const MODEL_TIMEOUT_MS = 60_000;
+const TRIES = 2;
 const MAX_OUTPUT = 64 * 1024 * 1024;
 
 // 24 kHz mono 16-bit PCM: what speak() answers with and toAac() takes.
@@ -15,31 +16,40 @@ const RATE = 24000;
 const PCM = ['-f', 's16le', '-ar', String(RATE), '-ac', '1'];
 
 // All lines go to Gemini in one request, since the free tier allows only 10 a
-// day per model, and it makes them sound like one person talking. The tag puts
-// a pause of about 3 s between two lines; the pauses inside a line stay under 1 s.
+// day per model, and it makes them sound like one person talking. The tag asks
+// for a pause between two lines. It comes out anywhere from 1 to 9 s long, so
+// the lines are told apart by the longest pauses, which must stand out from
+// the ones inside a line (up to about 0.6 s).
 const LINE_BREAK = '\n\n[long pause]\n\n';
-const BREAK_SECONDS = 1.5;
+const MIN_BREAK_SECONDS = 0.7;
+const STANDS_OUT = 1.5; // times longer than the longest pause inside a line
 const QUIET = 330; // of 32768: -40 dB
 const WINDOW = RATE / 100; // 10 ms
 const EDGE = 5; // windows of quiet kept around a line
 
 // Reads the lines aloud in one of Gemini's voices; one PCM buffer per line. A
-// model that is out of quota, busy, or doesn't pause where told gives way to the next.
+// model that ran the lines together gets a second try; one that is out of quota
+// or busy gives way to the next at once.
 export async function speak({ lines, voice }) {
-  let failure;
+  const failures = [];
   for (const model of config.ttsModels) {
-    const start = Date.now();
     try {
-      const spoken = splitAtPauses(await ask(model, lines.join(LINE_BREAK), voice));
-      if (spoken.length !== lines.length) throw new Error(`read ${lines.length} lines as ${spoken.length}`);
-      log(`✓ speech · ${model} · ${voice} · ${lines.length} lines → ${spoken.map(pcm => `${(pcm.length / 2 / RATE).toFixed(1)}s`).join(' ')} · ${Date.now() - start}ms`);
-      return spoken;
+      for (let attempt = 1; attempt <= TRIES; attempt++) {
+        const start = Date.now();
+        const spoken = splitAtPauses(await ask(model, lines.join(LINE_BREAK), voice), lines.length);
+        if (spoken) {
+          log(`✓ speech · ${model} · ${voice} · ${lines.length} lines → ${spoken.map(pcm => `${(pcm.length / 2 / RATE).toFixed(1)}s`).join(' ')} · ${Date.now() - start}ms`);
+          return spoken;
+        }
+        log(`  speech: ${model}: no clear pauses between the ${lines.length} lines (try ${attempt})`);
+      }
+      failures.push(`${model}: no clear pauses between the lines`);
     } catch (err) {
-      failure = err;
-      log(`  speech: ${model}: ${extractReason(err)}`);
+      failures.push(`${model}: ${extractReason(err).slice(0, 80)}`);
+      log(`  speech: ${failures.at(-1)}`);
     }
   }
-  throw new Error(`No speech model could read the text. The last one: ${extractReason(failure)}`);
+  throw new Error(`No speech model could read the text. ${failures.join('; ')}`);
 }
 
 // PCM to AAC (ADTS frames), the one audio format every player takes in an MP4.
@@ -62,17 +72,22 @@ async function ask(model, text, voice) {
   return ffmpeg(Buffer.from(sound.data, 'base64'), [...bare, '-i', 'pipe:0', ...PCM, 'pipe:1']);
 }
 
-// The stretches of sound between pauses of BREAK_SECONDS or more, the quiet around each cut off.
-export function splitAtPauses(pcm) {
-  const parts = [];
-  const windows = Math.floor(pcm.length / 2 / WINDOW);
-  for (let w = 0; w < windows; w++) {
-    if (!isLoud(pcm, w)) continue;
-    const part = parts.at(-1);
-    if (part && w - part.to < (BREAK_SECONDS * RATE) / WINDOW) part.to = w;
-    else parts.push({ from: w, to: w });
-  }
-  return parts.map(({ from, to }) => pcm.subarray(Math.max(0, from - EDGE) * WINDOW * 2, Math.min(windows, to + 1 + EDGE) * WINDOW * 2));
+// Cuts the sound into `count` lines at its longest pauses, the quiet around each
+// line cut off; null when those pauses don't stand out.
+export function splitAtPauses(pcm, count) {
+  const loud = [];
+  for (let w = 0; w < Math.floor(pcm.length / 2 / WINDOW); w++) if (isLoud(pcm, w)) loud.push(w);
+  if (!loud.length) return null;
+  const pauses = loud.slice(1).map((w, i) => ({ from: loud[i], to: w, length: w - loud[i] })).sort((a, b) => b.length - a.length);
+  const breaks = pauses.slice(0, count - 1);
+  const shortest = breaks.at(-1)?.length ?? Infinity;
+  const inside = pauses[count - 1]?.length ?? 0;
+  if (breaks.length < count - 1 || shortest < (MIN_BREAK_SECONDS * RATE) / WINDOW || shortest < inside * STANDS_OUT) return null;
+
+  breaks.sort((a, b) => a.from - b.from);
+  const starts = [loud[0], ...breaks.map(p => p.to)];
+  const ends = [...breaks.map(p => p.from), loud.at(-1)];
+  return starts.map((from, i) => pcm.subarray(Math.max(0, from - EDGE) * WINDOW * 2, (ends[i] + 1 + EDGE) * WINDOW * 2));
 }
 
 function isLoud(pcm, window) {
