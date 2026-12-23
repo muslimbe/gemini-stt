@@ -34,6 +34,8 @@ export const config = {
   geminiModel: str('GEMINI_MODEL', 'gemini-3.5-flash'),
   // Answers when the main model is overloaded or too slow.
   geminiFallbackModel: str('GEMINI_FALLBACK_MODEL', 'gemini-2.5-flash'),
+  // Read text aloud (/speech), tried in this order: each has its own daily quota.
+  ttsModels: str('GEMINI_TTS_MODELS', 'gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview,gemini-3.8-flash-lite-tts').split(','),
 
   // YouTube. The bgutil PO token provider's URL (the compose `pot` service); empty
   // means yt-dlp goes without. The cookies file is used only when it exists.
