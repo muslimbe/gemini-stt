@@ -51,7 +51,7 @@ The bot needs its own token from [@BotFather](https://t.me/BotFather), not tars'
 2. The bot asks what to do, with two buttons: **📝 Matnga o'girish** (transcribe) and **✂️ Kesish** (cut). Nothing starts on its own.
 3. Transcribe: one status message edited as the job moves (queued, downloading, optimizing, transcribing), then the transcript as a reply to your file — a message, or `transcript-<id>.txt` when it's too long for one.
 4. A YouTube link starts transcribing right away: the status message shows the video's title, the download, then `N/M parts done`; the transcript comes back as `transcript-<id>.txt` with the title as its caption.
-5. Cut: opens the [Cho'rtkesar](https://github.com/muslimbe/chortkesar) Mini App with that file (set `TRIM_APP_URL`; it runs on this bot's token). Over 20 MB, Telegram won't hand the file to bots, so the Mini App opens its own file picker.
+5. Cut: opens the [Cho'rtkesar](https://github.com/muslimbe/chortkesar) Mini App with that file (set `TRIM_APP_URL`; it runs on this bot's token). Over 20 MB, Telegram won't hand the file to bots, so the Mini App opens its own file picker; a [local Bot API server](#files-over-20-mb) raises that to 2 GB.
 
 Only the admin and allowlisted users get answers; anyone else is told once that they aren't authorized, with their ID to pass to the admin. `/whoami` shows anyone their ID. The admin manages the list with `/allow <id>`, `/deny <id>` and `/list`; it is kept in the `bot-data` docker volume.
 
@@ -64,12 +64,32 @@ Defaults work; tune in `.env` only if needed.
 - `GEMINI_API_KEY` (required) — from <https://aistudio.google.com/apikey>.
 - `BOT_TOKEN`, `ADMIN_USER_ID` (required by `bot`) — the bot's token and your Telegram user ID.
 - `TRIM_APP_URL` (optional, `bot`) — the Cho'rtkesar Mini App's HTTPS URL; adds the **✂️ Kesish** button.
+- `COMPOSE_PROFILES`, `TELEGRAM_API_ROOT`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` (optional, `bot`) — see [Files over 20 MB](#files-over-20-mb).
 - `GEMINI_MODEL` — `gemini-3.5-flash` (default). Pro models (`gemini-3.1-pro-preview`) need billing on the API key. `gemini-2.5-pro` is closed to new users.
 - `GEMINI_FALLBACK_MODEL` — `gemini-2.5-flash` (default). Used when the main model is overloaded (429/5xx after one quick retry) or gives no answer within 20 s (or half the audio's length, if longer), so a busy model never stalls a transcript for minutes. After such a failure the main model is skipped for 10 minutes.
 - `MAX_CONCURRENT` — simultaneous jobs per service, the rest queue (default 4).
 - `TARS_ATTACHMENTS_DIR` — host path of tars's `data/attachments` (default `../tars/data/attachments`).
 
 Audio optimization parameters (silence trim, 1.25× speedup, the 2-minute threshold) are hardcoded in [`src/audio.js`](src/audio.js).
+
+## Files over 20 MB
+
+Telegram's cloud Bot API gives bots files of up to 20 MB. With its own [Bot API server](https://github.com/tdlib/telegram-bot-api) (the compose `tgapi` service) the bot takes files of up to 2 GB.
+
+1. Sign in at <https://my.telegram.org>, open "API development tools" and create an app: it shows an `api_id` and an `api_hash`. Treat the hash like a password.
+2. Add to `.env`:
+
+   ```bash
+   COMPOSE_PROFILES=local-api
+   TELEGRAM_API_ROOT=http://tgapi:8081
+   TELEGRAM_API_ID=…
+   TELEGRAM_API_HASH=…
+   ```
+
+3. Move the bot off the cloud server, once: `docker compose stop bot`, then open `https://api.telegram.org/bot<token>/logOut`. Going back later works the other way: call `logOut` on the local server. The cloud one lets the bot in again after 10 minutes.
+4. `docker compose up -d --build`.
+
+Everything that uses the bot's token has to move with it: give Cho'rtkesar the same `TELEGRAM_API_ROOT`, the `tgapi-data` volume and this project's network. Downloaded files are deleted after 3 hours.
 
 ## YouTube from a server
 
@@ -96,7 +116,7 @@ The file is read on every link, so no restart is needed. Each job uses its own c
 
 ## Limits
 
-- Both tars and the bot download through Telegram's cloud Bot API, so files sent to them cap at 20 MB. YouTube links have no size cap, only the 5-hour one.
+- tars downloads through Telegram's cloud Bot API, so files sent to it cap at 20 MB; so do the bot's, unless it uses a [local Bot API server](#files-over-20-mb) (2 GB). YouTube links have no size cap, only the 5-hour one.
 - YouTube changes its site often. When downloads start failing with an error other than the bot check, raise `YTDLP_VERSION` in the [`Dockerfile`](Dockerfile) to the newest [release](https://pypi.org/project/yt-dlp/) and run `docker compose up -d --build`.
 - Speaker labels restart in each part of a long recording, so "Speaker 1" in one part may be "Speaker 2" in the next.
 - The bot retries Telegram calls and file downloads that fail on the network (up to 4 tries, 1–4 s apart); an error from Telegram itself is shown, not retried.

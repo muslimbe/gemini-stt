@@ -48,6 +48,9 @@ export const config = {
 export const botConfig = () => ({
   botToken: str('BOT_TOKEN'),
   adminUserId: int('ADMIN_USER_ID'),
+  // A local Bot API server's URL (the compose `tgapi` service), for files up to
+  // 2 GB; empty means Telegram's cloud one, up to 20 MB.
+  telegramApiRoot: str('TELEGRAM_API_ROOT', ''),
   // The Cho'rtkesar Mini App's HTTPS URL; empty means no "Cut" button.
   trimAppUrl: str('TRIM_APP_URL', ''),
 });

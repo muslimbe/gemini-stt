@@ -29,7 +29,34 @@ services:
       - bot-data:/app/data
       # YouTube cookies (cookies/youtube.txt), optional; see README.
       - ./cookies:/app/cookies:ro
+      # Files the local Bot API server saved, at the paths it answers with.
+      - tgapi-data:/var/lib/telegram-bot-api:ro
+    # The group those files belong to (telegram-bot-api in the tgapi image).
+    group_add: ["101"]
     depends_on: [pot]
+
+  # A local Telegram Bot API server, for files up to 2 GB (the cloud one stops at
+  # 20 MB). Optional: it runs only with COMPOSE_PROFILES=local-api; see README.
+  # It publishes no port. It never deletes what it downloads, so a file goes
+  # 3 hours after it was saved; the server fetches it again when asked. Its own state sits
+  # less than 3 levels deep, out of find's reach.
+  tgapi:
+    image: aiogram/telegram-bot-api:10.5
+    profiles: [local-api]
+    restart: unless-stopped
+    init: true
+    environment:
+      TELEGRAM_LOCAL: 1
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while sleep 600; do find /var/lib/telegram-bot-api -mindepth 3 -type f -mmin +180 -delete; done &
+        exec /docker-entrypoint.sh
+    volumes:
+      - tgapi-data:/var/lib/telegram-bot-api
 
   # Makes the PO tokens YouTube asks servers for, so yt-dlp gets past "confirm
   # you're not a bot" without signing in. Unauthenticated, so it publishes no
@@ -43,6 +70,8 @@ services:
 volumes:
   # The bot's allowlist (data/access.json).
   bot-data:
+  # What the local Bot API server saved.
+  tgapi-data:
 
 networks:
   tars:
