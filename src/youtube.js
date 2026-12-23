@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFile, open, readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { config } from './config.js';
@@ -38,7 +38,15 @@ export function findYoutubeUrl(text) {
 // audio downloaded into `dir`. `onInfo({ title, duration })` hears about the
 // video before the download starts.
 export async function fetchYoutube(url, dir, onInfo = () => {}) {
-  const args = await accessArgs(dir);
+  const cookies = await copyCookies(dir);
+  try {
+    return await fetchVideo(url, dir, accessArgs(cookies), onInfo);
+  } finally {
+    if (cookies) await keepCookies(cookies).catch(err => log(`  can't save the refreshed YouTube cookies: ${err.message}`));
+  }
+}
+
+async function fetchVideo(url, dir, args, onInfo) {
   const info = JSON.parse(await ytdlp([...args, '--print', '%(.{title,duration,is_live,language,subtitles})j', url], INFO_TIMEOUT_MS));
   if (info.is_live) throw new Error('This is a live stream. Send the link again once it has ended.');
   if (info.duration > MAX_SECONDS) {
@@ -165,21 +173,39 @@ async function fetchRange(url, headers, start, end) {
 
 // From a server's IP, YouTube often asks to "confirm you're not a bot". Two
 // things get past it: a PO token from the bgutil provider (the `pot` service),
-// and the cookies of a signed-in account. Each job gets its own copy of the
-// cookies, since yt-dlp writes them back when it exits.
-async function accessArgs(dir) {
+// and the cookies of a signed-in account.
+function accessArgs(cookies) {
   const args = [...BASE_ARGS];
   if (config.potProviderUrl) args.push('--extractor-args', `youtubepot-bgutilhttp:base_url=${config.potProviderUrl}`);
-  if (await hasCookies()) {
-    const copy = join(dir, 'cookies.txt');
-    try {
-      await copyFile(config.youtubeCookiesFile, copy);
-    } catch (err) {
-      throw new Error(`Can't read the YouTube cookies file ${config.youtubeCookiesFile}: ${err.message}. The service runs as user 1000, so on the server: sudo chown 1000 cookies/youtube.txt`, { cause: err });
-    }
-    args.push('--cookies', copy);
-  }
+  if (cookies) args.push('--cookies', cookies.path);
   return args;
+}
+
+// Each job gets its own copy of the cookies, since yt-dlp writes them back when
+// it exits: `{ path, original }`, or null without a cookies file.
+async function copyCookies(dir) {
+  if (!(await hasCookies())) return null;
+  const path = join(dir, 'cookies.txt');
+  try {
+    const original = await readFile(config.youtubeCookiesFile, 'utf8');
+    await writeFile(path, original, { mode: 0o600 });
+    return { path, original };
+  } catch (err) {
+    throw new Error(`Can't read the YouTube cookies file ${config.youtubeCookiesFile}: ${err.message}. The service runs as user 1000, so on the server: sudo chown -R 1000 cookies`, { cause: err });
+  }
+}
+
+// YouTube replaces a session's cookies now and then, and the old ones stop
+// working, so what yt-dlp got becomes the cookies file. Not when YouTube signed
+// the session out (LOGIN_INFO is gone), nor when the file changed meanwhile: a
+// new export or another job's cookies.
+async function keepCookies({ path, original }) {
+  const refreshed = await readFile(path, 'utf8');
+  if (refreshed === original || !/\tLOGIN_INFO\t/.test(refreshed)) return;
+  if ((await readFile(config.youtubeCookiesFile, 'utf8')) !== original) return;
+  const next = `${config.youtubeCookiesFile}.${process.pid}.tmp`;
+  await writeFile(next, refreshed, { mode: 0o600 });
+  await rename(next, config.youtubeCookiesFile);
 }
 
 const hasCookies = async () => (await stat(config.youtubeCookiesFile).catch(() => null))?.isFile() ?? false;
