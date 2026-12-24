@@ -75,6 +75,22 @@ export async function optimize(input, output, { range = null, plain = false } = 
   };
 }
 
+// Only the sound of a video, whole, as an MP3 to keep.
+export async function toMp3(input, output) {
+  const { streams, format } = await ffprobe(input);
+  if (!streams.some(s => s.codec_type === 'audio')) throw new Error("Bu videoda ovoz yo'q.");
+  await new Promise((resolve, reject) => {
+    ffmpeg(input, { timeout: ffmpegTimeout(parseFloat(format.duration)) })
+      .noVideo()
+      .audioCodec('libmp3lame')
+      .audioBitrate('128k')
+      .format('mp3')
+      .on('error', err => reject(new Error(`ffmpeg failed: ${err.message}`)))
+      .on('end', resolve)
+      .save(output);
+  });
+}
+
 // Long recordings go to Gemini in parts: one request on hours of audio comes
 // back cut off. Parts are about PART_SECONDS long and end in a pause near that
 // mark, so no word is cut in half.
