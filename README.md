@@ -40,8 +40,9 @@ The bot needs its own token from [@BotFather](https://t.me/BotFather), not tars'
 1. tars saves an inbound voice note, audio or video under `data/attachments/` and shows the model an `[attachment: <path> type=audio/…]` marker.
 2. The model calls `transcribe` with that path. This service sees the same directory, mounted read-only at the same path.
 3. ffmpeg extracts audio (video stream dropped) and encodes it to 16 kHz mono Opus; from 2 minutes on it also trims silences and speeds up.
-4. The file is uploaded to the Gemini File API; `generateContent` runs with the system instruction from [`src/prompt.md`](src/prompt.md).
-5. The transcript is the tool's result.
+4. With `GAPI_TOKEN` set, a recording of up to 5 minutes goes to [Gapi](https://gapi.uz) first (as it is, without the trimming and speedup). If it isn't Uzbek, the free minutes are used up or Gapi doesn't answer in 20 s, Gemini does it as below.
+5. The file is uploaded to the Gemini File API; `generateContent` runs with the system instruction from [`src/prompt.md`](src/prompt.md).
+6. The transcript is the tool's result.
 
 `transcribe_youtube` does the same with a YouTube link: [yt-dlp](https://github.com/yt-dlp/yt-dlp) downloads the audio (up to 5 hours; live streams are refused), then the pipeline above runs on it. When the uploader added subtitles in the video's own language, those are returned instead, as paragraphs with a timestamp every 5 minutes: they are accurate and instant, though without speaker labels. Auto-generated subtitles are never used.
 
@@ -76,6 +77,7 @@ Every request to Gemini, from either service, is written to the `usage-data` vol
 Defaults work; tune in `.env` only if needed.
 
 - `GEMINI_API_KEY` (required) — from <https://aistudio.google.com/apikey>.
+- `GAPI_TOKEN` (optional) — from <https://console.gapi.uz>. The first 60 minutes a day are free. Voiceprints are off and the audio is deleted there right away; Gapi keeps the text for 30 days.
 - `BOT_TOKEN`, `ADMIN_USER_ID` (required by `bot`) — the bot's token and your Telegram user ID.
 - `TRIM_APP_URL` (optional, `bot`) — the Cho'rtkesar Mini App's HTTPS URL; adds the **✂️ Kesish** button.
 - `COMPOSE_PROFILES`, `TELEGRAM_API_ROOT`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` (optional, `bot`) — see [Files over 20 MB](#files-over-20-mb).

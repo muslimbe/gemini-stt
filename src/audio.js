@@ -33,9 +33,10 @@ const FILTERS =
 const ffmpegTimeout = seconds => Math.max(300, Math.ceil(seconds || 0));
 
 // Encodes `input` (or only its `range` in seconds, for one part of a long file).
-export async function optimize(input, output, range = null) {
+// `plain` keeps the pauses and the tempo.
+export async function optimize(input, output, { range = null, plain = false } = {}) {
   const before = range ? { duration: range.end - range.start, size: null } : await probe(input);
-  const filtered = before.duration >= MIN_FILTER_SECONDS;
+  const filtered = !plain && before.duration >= MIN_FILTER_SECONDS;
 
   let ffmpegStderr = '';
   await new Promise((resolve, reject) => {
