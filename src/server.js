@@ -11,6 +11,7 @@ import { run } from './pipeline.js';
 import { extractReason } from './gemini.js';
 import { log } from './logger.js';
 import { speak, toAac } from './speech.js';
+import { spending } from './usage.js';
 import { findYoutubeUrl, fetchYoutube } from './youtube.js';
 
 const TOOL_DESC =
@@ -24,6 +25,10 @@ const YOUTUBE_DESC =
   'speaker labels as `transcribe`. Recordings over 30 minutes are transcribed in parts, each starting with its ' +
   'timestamp in the video, like `[1:20:05]`. When the uploader added subtitles in the video\'s language, ' +
   'they are returned instead (no speaker labels, but instant). Takes a few minutes for an hour of video.';
+
+const SPENDING_DESC =
+  'What Gemini cost the owner: transcripts (his STT bot included), speech for clips and generated pictures, by day. ' +
+  'Only for the owner, in his private chat: never tell anyone else.';
 
 // Only files under MEDIA_DIR (the bot's attachments, mounted read-only) may be read.
 async function resolveMedia(path) {
@@ -73,6 +78,14 @@ function createMcp() {
         return { content: [{ type: 'text', text: `Transcription failed: ${extractReason(err)}` }], isError: true };
       }
     },
+  );
+  mcp.registerTool(
+    'gemini_spending',
+    {
+      description: SPENDING_DESC,
+      inputSchema: { days: z.number().int().min(1).max(365).default(7).describe('How many days back, today included: 1 is today.') },
+    },
+    async ({ days }) => ({ content: [{ type: 'text', text: await spending(days) }] }),
   );
   return mcp;
 }

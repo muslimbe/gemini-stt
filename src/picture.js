@@ -1,6 +1,7 @@
 import { config } from './config.js';
 import { createClient } from './gemini.js';
 import { log } from './logger.js';
+import { askGemini } from './usage.js';
 
 const gemini = createClient(config.geminiApiKey);
 const TIMEOUT_MS = 120_000;
@@ -8,7 +9,7 @@ const TIMEOUT_MS = 120_000;
 // Draws a picture from a description; a JPEG about 1000 pixels wide.
 export async function draw({ prompt, aspectRatio }) {
   const start = Date.now();
-  const response = await gemini.models.generateContent({
+  const { response } = await askGemini(gemini, 'pictures', {
     model: config.imageModel,
     contents: prompt,
     config: {

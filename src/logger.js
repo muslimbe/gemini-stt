@@ -8,7 +8,7 @@ const fmtRetries = n => (n ? ` · ${n} ${n === 1 ? 'retry' : 'retries'}` : '');
 const fmtFallback = reason => (reason ? ` · fallback (${reason})` : '');
 const optPart = opt => (opt ? ` · ${fmtDuration(opt.originalDuration)} (${fmtBytes(opt.originalSize)}) → ${fmtDuration(opt.optimizedDuration)}` : '');
 const stripModel = m => m.replace('gemini-', '');
-// estimateCost() knows only the models in its PRICING table.
+// The cost is null for a model without a price in usage.js.
 const fmtCost = cost => (cost == null ? '$?' : `$${cost.toFixed(4)}`);
 
 // stdout only: `docker compose logs` is the log.

@@ -13,6 +13,7 @@ services:
       # tars container (MEDIA_DIR), so marker paths work here verbatim.
       - ${TARS_ATTACHMENTS_DIR:-../tars/data/attachments}:/app/data/attachments:ro
       - ./cookies:/app/cookies
+      - usage-data:/app/usage
     # default: to reach `pot`.
     networks: [tars, default]
     depends_on: [pot]
@@ -27,6 +28,7 @@ services:
       POT_PROVIDER_URL: http://pot:4416
     volumes:
       - bot-data:/app/data
+      - usage-data:/app/usage
       # YouTube cookies (cookies/youtube.txt), optional; see README. Writable:
       # YouTube refreshes them, and the new ones are saved.
       - ./cookies:/app/cookies
@@ -71,6 +73,8 @@ services:
 volumes:
   # The bot's allowlist (data/access.json).
   bot-data:
+  # What each request to Gemini cost.
+  usage-data:
   # What the local Bot API server saved.
   tgapi-data:
 

@@ -21,8 +21,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY src ./src
 
-# The bot's allowlist lives here; a named volume mounted on it inherits this owner.
-RUN mkdir data && chown node:node data
+# The bot's allowlist and the Gemini costs live here; a named volume mounted on either inherits this owner.
+RUN mkdir data usage && chown node:node data usage
 
 USER node
 
