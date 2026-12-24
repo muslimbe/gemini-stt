@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { config } from './config.js';
 import { optimize, probe, split, SPLIT_OVER_SECONDS } from './audio.js';
+import { askGapi, GAPI_MAX_SECONDS } from './gapi.js';
 import { createClient, transcribe, extractReason } from './gemini.js';
 import { acquireSlot, releaseSlot } from './queue.js';
 import { fmtClock } from './format.js';
@@ -53,6 +54,17 @@ export async function run({ label, source, ui = {} }) {
     }
 
     await optimizing();
+    if (config.gapiToken && duration <= GAPI_MAX_SECONDS) {
+      const plainPath = join(tempDir, 'plain.ogg');
+      opt = await optimize(input, plainPath, { plain: true });
+      optimized(opt);
+      const text = await askGapi(plainPath);
+      if (text) {
+        logSuccess({ label, opt, result: { model: 'gapi', text }, cost: 0, retryCount, jobStart });
+        return text;
+      }
+    }
+
     const optimizedPath = join(tempDir, 'optimized.ogg');
     opt = await optimize(input, optimizedPath);
     optimized(opt);
@@ -124,7 +136,7 @@ async function transcribeParts({ input, ranges, tempDir, partDone, onRetry }) {
 async function transcribePart(input, range, path, onRetry) {
   for (let attempt = 1; ; attempt++) {
     try {
-      const opt = await optimize(input, path, range);
+      const opt = await optimize(input, path, { range });
       return { opt, result: await askGemini(path, opt.optimizedDuration, onRetry) };
     } catch (err) {
       log(`  part at ${fmtClock(range.start)} failed (attempt ${attempt}/${PART_ATTEMPTS}): ${extractReason(err)}`);

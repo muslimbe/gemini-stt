@@ -39,6 +39,10 @@ export const config = {
   // Draws pictures (/image). Paid only: about 5 cents each.
   imageModel: str('GEMINI_IMAGE_MODEL', 'gemini-nano-banana-3'),
 
+  // Gapi transcribes recordings of up to 5 minutes, and Gemini what it can't;
+  // empty means Gemini does everything.
+  gapiToken: str('GAPI_TOKEN', ''),
+
   // What each request to Gemini cost, one JSON line each, in a volume both services share.
   usageFile: str('USAGE_FILE', '/app/usage/gemini.jsonl'),
 
