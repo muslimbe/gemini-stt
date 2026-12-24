@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { config } from './config.js';
 import { createClient, extractReason } from './gemini.js';
 import { log } from './logger.js';
+import { askGemini } from './usage.js';
 
 const exec = promisify(execFile);
 const gemini = createClient(config.geminiApiKey);
@@ -56,7 +57,7 @@ export async function speak({ lines, voice }) {
 export const toAac = pcm => ffmpeg(pcm, [...PCM, '-i', 'pipe:0', '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-f', 'adts', 'pipe:1']);
 
 async function ask(model, text, voice) {
-  const response = await gemini.models.generateContent({
+  const { response } = await askGemini(gemini, 'speech', {
     model,
     contents: text,
     config: {

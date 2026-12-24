@@ -2,7 +2,7 @@
 
 Voice, audio, video and YouTube transcription with Gemini, in two forms from one codebase:
 
-- **`stt`** — an MCP server for the [tars](https://github.com/muslimbe/tars) bot, with two tools: `transcribe` takes the path of a file tars received, `transcribe_youtube` takes a YouTube link; both return the transcript. It also reads text aloud for tars's release clips and draws pictures, see [Speech](#speech).
+- **`stt`** — an MCP server for the [tars](https://github.com/muslimbe/tars) bot, with three tools: `transcribe` takes the path of a file tars received, `transcribe_youtube` takes a YouTube link; both return the transcript, and `gemini_spending` says what Gemini cost. It also reads text aloud for tars's release clips and draws pictures, see [Speech](#speech).
 - **`bot`** — a standalone Telegram bot: send it a voice note, audio, video or a YouTube link, get the transcript as a reply.
 
 Both share the same pipeline:
@@ -63,9 +63,13 @@ Edit [`src/prompt.md`](src/prompt.md) to change transcription behavior (speaker 
 
 - `POST /speech` with `{"lines": ["…", "…"], "voice": "Kore"}` reads the lines aloud in one of [Gemini's voices](https://ai.google.dev/gemini-api/docs/speech-generation#voices) and returns `{"lines": […]}`, each as base64 of 24 kHz mono 16-bit PCM. The language follows the text. All lines go in one Gemini request: the free tier allows 10 a day per model.
 - `POST /aac` turns such PCM into AAC (ADTS), the audio an MP4 needs.
-- `POST /image` with `{"prompt": "…", "aspectRatio": "4:3"}` draws a picture and returns it as a JPEG, about 3 cents each (paid tier only).
+- `POST /image` with `{"prompt": "…", "aspectRatio": "4:3"}` draws a picture and returns it as a JPEG, about 5 cents each (paid tier only).
 
 An error comes back as status 500 with the reason as text.
+
+## Spending
+
+Every request to Gemini, from either service, is written to the `usage-data` volume with its cost: tokens times the list prices in [`src/usage.js`](src/usage.js). The `gemini_spending` MCP tool sums it up by day, so the owner can ask the tars bot. When Google changes a price or you change a model, update the table there. The exact bill is on the [billing page](https://aistudio.google.com/billing).
 
 ## Configuration
 

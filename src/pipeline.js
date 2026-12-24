@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { config } from './config.js';
 import { optimize, probe, split, SPLIT_OVER_SECONDS } from './audio.js';
-import { createClient, transcribe, estimateCost, extractReason } from './gemini.js';
+import { createClient, transcribe, extractReason } from './gemini.js';
 import { acquireSlot, releaseSlot } from './queue.js';
 import { fmtClock } from './format.js';
 import { log, logSuccess, logFailure } from './logger.js';
@@ -58,7 +58,7 @@ export async function run({ label, source, ui = {} }) {
     optimized(opt);
 
     const result = await askGemini(optimizedPath, opt.optimizedDuration, onRetry);
-    logSuccess({ label, opt, result, cost: estimateCost(result), retryCount, jobStart });
+    logSuccess({ label, opt, result, cost: result.cost, retryCount, jobStart });
     return result.text.trim();
   } catch (err) {
     logFailure({ label, opt, retryCount, jobStart, err });
@@ -102,7 +102,7 @@ async function transcribeParts({ input, ranges, tempDir, partDone, onRetry }) {
   const sum = values => values.reduce((a, b) => a + b, 0);
   const originalDuration = sum(ok.map(p => p.opt.originalDuration));
   const optimizedDuration = sum(ok.map(p => p.opt.optimizedDuration));
-  const costs = ok.map(p => estimateCost(p.result));
+  const costs = ok.map(p => p.result.cost);
 
   return {
     opt: {
