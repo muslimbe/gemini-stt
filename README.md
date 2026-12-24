@@ -2,7 +2,7 @@
 
 Voice, audio, video and YouTube transcription with Gemini, in two forms from one codebase:
 
-- **`stt`** — an MCP server for the [tars](https://github.com/muslimbe/tars) bot, with two tools: `transcribe` takes the path of a file tars received, `transcribe_youtube` takes a YouTube link; both return the transcript. It also reads text aloud for tars's release clips, see [Speech](#speech).
+- **`stt`** — an MCP server for the [tars](https://github.com/muslimbe/tars) bot, with two tools: `transcribe` takes the path of a file tars received, `transcribe_youtube` takes a YouTube link; both return the transcript. It also reads text aloud for tars's release clips and draws pictures, see [Speech](#speech).
 - **`bot`** — a standalone Telegram bot: send it a voice note, audio, video or a YouTube link, get the transcript as a reply.
 
 Both share the same pipeline:
@@ -59,10 +59,11 @@ Edit [`src/prompt.md`](src/prompt.md) to change transcription behavior (speaker 
 
 ## Speech
 
-`stt` has two plain HTTP endpoints next to `/mcp`, for tars's narrated release clips (`TARS_SPEECH_URL=http://stt:8080` in tars). They live here because the Gemini key and ffmpeg do.
+`stt` has three plain HTTP endpoints next to `/mcp`, for tars's narrated release clips and pictures (`TARS_SPEECH_URL=http://stt:8080` in tars). They live here because the Gemini key and ffmpeg do.
 
 - `POST /speech` with `{"lines": ["…", "…"], "voice": "Kore"}` reads the lines aloud in one of [Gemini's voices](https://ai.google.dev/gemini-api/docs/speech-generation#voices) and returns `{"lines": […]}`, each as base64 of 24 kHz mono 16-bit PCM. The language follows the text. All lines go in one Gemini request: the free tier allows 10 a day per model.
 - `POST /aac` turns such PCM into AAC (ADTS), the audio an MP4 needs.
+- `POST /image` with `{"prompt": "…", "aspectRatio": "4:3"}` draws a picture and returns it as a JPEG, about 3 cents each (paid tier only).
 
 An error comes back as status 500 with the reason as text.
 
@@ -77,6 +78,7 @@ Defaults work; tune in `.env` only if needed.
 - `GEMINI_MODEL` — `gemini-3.5-flash` (default). Pro models (`gemini-3.1-pro-preview`) need billing on the API key. `gemini-2.5-pro` is closed to new users.
 - `GEMINI_FALLBACK_MODEL` — `gemini-2.5-flash` (default). Used when the main model is overloaded (429/5xx after one quick retry) or gives no answer within 20 s (or half the audio's length, if longer), so a busy model never stalls a transcript for minutes. After such a failure the main model is skipped for 10 minutes.
 - `GEMINI_TTS_MODELS` — read text aloud, comma-separated, tried in order (default `gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview,gemini-3.8-flash-lite-tts`).
+- `GEMINI_IMAGE_MODEL` — draws pictures (default `gemini-nano-banana-3`).
 - `MAX_CONCURRENT` — simultaneous jobs per service, the rest queue (default 4).
 - `TARS_ATTACHMENTS_DIR` — host path of tars's `data/attachments` (default `../tars/data/attachments`).
 
