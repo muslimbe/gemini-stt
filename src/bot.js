@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, parse } from 'node:path';
 import { Telegraf, Input } from 'telegraf';
@@ -15,6 +15,7 @@ import { withRetry } from './network.js';
 import { acquireSlot, releaseSlot } from './queue.js';
 import * as status from './status.js';
 import { trimUrl } from './trim.js';
+import { compress } from './video.js';
 import { findYoutubeUrl, fetchYoutube } from './youtube.js';
 
 const cfg = botConfig();
@@ -99,7 +100,7 @@ bot.use((ctx, next) => {
 });
 
 // Media handlers — audio + video (ffmpeg extracts a video's audio track). Nothing
-// starts on its own: the user picks transcribing, a video's sound or cutting, since
+// starts on its own: the user picks transcribing, a video's sound, compressing or cutting, since
 // waiting for a transcript is wasted time when they came to cut.
 bot.on(message('voice'), ctx => offer(ctx, ctx.message.voice, 'voice.ogg'));
 bot.on(message('audio'), ctx => offer(ctx, ctx.message.audio, 'audio'));
@@ -125,8 +126,12 @@ bot.on(message('text'), ctx => {
 const CHOOSE = 'Nima qilamiz?';
 const TRANSCRIBE = 'transcribe';
 const EXTRACT = 'extract';
+const COMPRESS = 'compress';
 const transcribeRow = [{ text: "📝 Matnga o'girish", callback_data: TRANSCRIBE }];
-const extractRow = [{ text: '🎵 Ovozini olish', callback_data: EXTRACT }];
+const videoRows = [
+  [{ text: '🎵 Ovozini olish', callback_data: EXTRACT }],
+  [{ text: '🗜 Siqish', callback_data: COMPRESS }],
+];
 
 // The "Cut" button opens the Mini App with this file; over Telegram's
 // download cap it opens the Mini App's own file picker instead.
@@ -142,7 +147,7 @@ function cutRow(ctx, file, fallbackName) {
 function offer(ctx, file, fallbackName, { isVideo = false } = {}) {
   const tooBig = file.file_size > MAX_DOWNLOAD;
   const text = tooBig ? `${CHOOSE}\n\nFayl ${fmtBytes(file.file_size)}: Telegram botga ${MAX_DOWNLOAD / 1024 / 1024} MB gacha beradi, shuning uchun matnga o'girib bo'lmaydi. Kesish uchun faylni ilovada qayta tanlang.` : CHOOSE;
-  const rows = [...(tooBig ? [] : [transcribeRow]), ...(isVideo && !tooBig ? [extractRow] : []), ...cutRow(ctx, file, fallbackName)];
+  const rows = [...(tooBig ? [] : [transcribeRow]), ...(isVideo && !tooBig ? videoRows : []), ...cutRow(ctx, file, fallbackName)];
   if (!rows.length) return ctx.reply(text, { reply_parameters: { message_id: ctx.message.message_id } });
   return ctx.reply(text, { reply_parameters: { message_id: ctx.message.message_id }, reply_markup: { inline_keyboard: rows } });
 }
@@ -153,7 +158,7 @@ function chosenFile(msg) {
   return m && (m.voice ?? m.audio ?? m.video ?? m.video_note ?? m.document);
 }
 
-// "Transcribe" or "Get the sound" pressed: drop that button (it can't run twice),
+// "Transcribe", "Get the sound" or "Compress" pressed: drop that button (it can't run twice),
 // keep the others, run the job.
 // Fire-and-forget (`void`): Telegraf won't fetch the next getUpdates batch until
 // every handler resolves, so awaiting a multi-minute transcription here would
@@ -170,7 +175,8 @@ const onChoice = (choice, job) => bot.action(choice, async ctx => {
 });
 
 onChoice(TRANSCRIBE, (ctx, file, replyTo) => handle(ctx, (ui, dir) => download(ctx, file, ui, dir), replyTo));
-onChoice(EXTRACT, sendSound);
+onChoice(EXTRACT, fileJob('sound of a video', sendSound));
+onChoice(COMPRESS, fileJob('compressed video', sendCompressed));
 
 // One status message per job, edited as it moves along; the transcript is a
 // reply to the user's file or link. `getInput(ui, dir, progress)` resolves to
@@ -196,28 +202,49 @@ async function handle(ctx, getInput, replyTo) {
   }
 }
 
-// A video's sound as an MP3, in reply to the video. Never rejects, like handle().
-async function sendSound(ctx, file, replyTo) {
-  const ui = status.createStatus(ctx);
-  let dir;
-  await acquireSlot();
-  try {
-    dir = await mkdtemp(join(tmpdir(), 'gemini-stt-'));
-    const { path } = await download(ctx, file, ui, dir);
-    await ui.show(status.EXTRACTING);
-    const mp3 = join(dir, 'sound.mp3');
-    await toMp3(path, mp3);
-    const name = `${parse(file.file_name ?? 'video').name}.mp3`;
-    await ctx.replyWithAudio(Input.fromLocalFile(mp3, name), { reply_parameters: { message_id: replyTo } });
-    await ui.finish(status.EXTRACTED);
-    log(`✓ ${userTag(ctx.from)} · sound of a video (${fmtBytes(file.file_size)})`);
-  } catch (err) {
-    log(`✗ ${userTag(ctx.from)} · sound of a video: ${err.message}`);
-    await ui.finish(status.failure('', err.message)).catch(() => {});
-  } finally {
-    if (dir) await rm(dir, { recursive: true, force: true });
-    releaseSlot();
-  }
+// A job that turns the chosen file into another one and sends it as a reply.
+// `make` gets the downloaded file and returns the closing status text. The job
+// never rejects, like handle().
+function fileJob(label, make) {
+  return async (ctx, file, replyTo) => {
+    const ui = status.createStatus(ctx);
+    let dir;
+    await acquireSlot(pos => ui.show(status.queued(pos)).catch(() => {}));
+    try {
+      dir = await mkdtemp(join(tmpdir(), 'gemini-stt-'));
+      const { path } = await download(ctx, file, ui, dir);
+      const name = parse(file.file_name ?? 'video').name;
+      await ui.finish(await make({ ctx, path, dir, ui, name, reply: { reply_parameters: { message_id: replyTo } } }));
+      log(`✓ ${userTag(ctx.from)} · ${label} (${fmtBytes(file.file_size)})`);
+    } catch (err) {
+      log(`✗ ${userTag(ctx.from)} · ${label}: ${err.message}`);
+      await ui.finish(status.failure('', err.message.slice(0, 1000))).catch(() => {});
+    } finally {
+      if (dir) await rm(dir, { recursive: true, force: true });
+      releaseSlot();
+    }
+  };
+}
+
+// A video's sound as an MP3.
+async function sendSound({ ctx, path, dir, ui, name, reply }) {
+  await ui.show(status.EXTRACTING);
+  const mp3 = join(dir, 'sound.mp3');
+  await toMp3(path, mp3);
+  await ctx.replyWithAudio(Input.fromLocalFile(mp3, `${name}.mp3`), reply);
+  return status.EXTRACTED;
+}
+
+// The same video in a much smaller file.
+async function sendCompressed({ ctx, path, dir, ui, name, reply }) {
+  let percent = 0;
+  ui.startTicker(() => status.compressing(percent));
+  const mp4 = join(dir, 'small.mp4');
+  const { size, ...shape } = await compress(path, mp4, p => (percent = p));
+  ui.stopTicker();
+  await ui.show(status.SENDING);
+  await ctx.replyWithVideo(Input.fromLocalFile(mp4, `${name}.mp4`), { ...reply, ...shape, supports_streaming: true });
+  return status.compressed((await stat(path)).size, size);
 }
 
 async function download(ctx, file, ui, dir) {
