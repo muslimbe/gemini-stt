@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
 import { config } from './config.js';
+import { say } from './gapi.js';
 import { draw } from './picture.js';
 import { run } from './pipeline.js';
 import { extractReason } from './gemini.js';
@@ -90,12 +91,14 @@ function createMcp() {
   return mcp;
 }
 
-// Speech for tars's release clips and pictures, plain HTTP: the caller is code, not the model.
+// Speech for tars's release clips, voice messages and pictures, plain HTTP: the caller is code, not the model.
 //   POST /speech {"lines", "voice"} → {"lines"}: each as base64 24 kHz mono 16-bit PCM
 //   POST /aac    such PCM           → AAC (ADTS)
+//   POST /voice  {"text", "style"}         → Ogg Opus, a Telegram voice message in Uzbek
 //   POST /image  {"prompt", "aspectRatio"} → JPEG
 const speechArgs = z.object({ lines: z.array(z.string().trim().min(1).max(500)).min(1).max(20), voice: z.string().regex(/^[A-Za-z]+$/) });
 const imageArgs = z.object({ prompt: z.string().trim().min(1).max(4000), aspectRatio: z.string().regex(/^\d+:\d+$/) });
+const voiceArgs = z.object({ text: z.string().trim().min(1).max(4000), style: z.enum(['neutral', 'warm', 'cheerful', 'calm', 'empathetic']) });
 const MAX_BODY = 32 * 1024 * 1024; // 11 minutes of PCM
 
 const mediaRoutes = {
@@ -104,6 +107,13 @@ const mediaRoutes = {
     run: async body => JSON.stringify({ lines: (await speak(speechArgs.parse(JSON.parse(body)))).map(pcm => pcm.toString('base64')) }),
   },
   '/aac': { type: 'audio/aac', run: toAac },
+  '/voice': {
+    type: 'audio/ogg',
+    run: async body => {
+      const { text, style } = voiceArgs.parse(JSON.parse(body));
+      return say(text, style);
+    },
+  },
   '/image': { type: 'image/jpeg', run: async body => draw(imageArgs.parse(JSON.parse(body))) },
 };
 

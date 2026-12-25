@@ -61,10 +61,11 @@ Edit [`src/prompt.md`](src/prompt.md) to change transcription behavior (speaker 
 
 ## Speech
 
-`stt` has three plain HTTP endpoints next to `/mcp`, for tars's narrated release clips and pictures (`TARS_SPEECH_URL=http://stt:8080` in tars). They live here because the Gemini key and ffmpeg do.
+`stt` has four plain HTTP endpoints next to `/mcp`, for tars's narrated release clips, voice messages and pictures (`TARS_SPEECH_URL=http://stt:8080` in tars). They live here because the Gemini key and ffmpeg do.
 
 - `POST /speech` with `{"lines": ["…", "…"], "voice": "Kore"}` reads the lines aloud in one of [Gemini's voices](https://ai.google.dev/gemini-api/docs/speech-generation#voices) and returns `{"lines": […]}`, each as base64 of 24 kHz mono 16-bit PCM. The language follows the text. All lines go in one Gemini request: the free tier allows 10 a day per model.
 - `POST /aac` turns such PCM into AAC (ADTS), the audio an MP4 needs.
+- `POST /voice` with `{"text": "…", "style": "warm"}` reads an Uzbek text of up to 4000 characters aloud through Gapi and returns Ogg Opus, ready for Telegram's `sendVoice`. It needs `GAPI_TOKEN` and uses the same free daily balance as transcribing: about 1000 characters weigh as much as 3 minutes of audio.
 - `POST /image` with `{"prompt": "…", "aspectRatio": "4:3"}` draws a picture and returns it as a JPEG, about 5 cents each (paid tier only).
 
 An error comes back as status 500 with the reason as text.
@@ -79,6 +80,7 @@ Defaults work; tune in `.env` only if needed.
 
 - `GEMINI_API_KEY` (required) — from <https://aistudio.google.com/apikey>.
 - `GAPI_TOKEN` (optional) — from <https://console.gapi.uz>. The first 60 minutes a day are free. Voiceprints are off and the audio is deleted there right away; Gapi keeps the text for 30 days.
+- `GAPI_VOICE` (default `zebo`) — who reads voice messages aloud: `zebo`, `malika` (women), `doston`, `jahongir` (men).
 - `BOT_TOKEN`, `ADMIN_USER_ID` (required by `bot`) — the bot's token and your Telegram user ID.
 - `TRIM_APP_URL` (optional, `bot`) — the Cho'rtkesar Mini App's HTTPS URL; adds the **✂️ Kesish** button.
 - `COMPOSE_PROFILES`, `TELEGRAM_API_ROOT`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` (optional, `bot`) — see [Files over 20 MB](#files-over-20-mb).

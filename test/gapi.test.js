@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 process.env.GEMINI_API_KEY ??= 'test';
 process.env.GAPI_TOKEN = 'secret';
-const { askGapi } = await import('../src/gapi.js');
+const { askGapi, say } = await import('../src/gapi.js');
 
 const dir = await mkdtemp(join(tmpdir(), 'gemini-stt-test-'));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -70,4 +70,17 @@ test('after a timeout it is skipped for a while', async t => {
   assert.equal(await askGapi(audio), undefined);
   assert.equal(await askGapi(audio), undefined);
   assert.equal(requests.length, 1);
+});
+
+test('say asks for a voice message in the chosen style', async t => {
+  const requests = mockGapi(t, () => new Response('OggS', { headers: { 'content-type': 'audio/ogg' } }));
+  assert.equal((await say('Salom!', 'warm')).toString(), 'OggS');
+  assert.equal(requests[0].call, 'POST https://console.gapi.uz/v1/tts');
+  assert.equal(requests[0].headers.authorization, 'Bearer secret');
+  assert.deepEqual(JSON.parse(requests[0].body), { text: 'Salom!', voice: 'zebo', role: 'assistant', style: 'warm', format: 'ogg', sample_rate: 48000 });
+});
+
+test('say passes the reason on when there is no voice', async t => {
+  mockGapi(t, () => Response.json({ error: 'insufficient_balance' }, { status: 429 }));
+  await assert.rejects(say('Salom!', 'warm'), /Gapi 429.*insufficient_balance/);
 });
