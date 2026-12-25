@@ -49,10 +49,11 @@ The bot needs its own token from [@BotFather](https://t.me/BotFather), not tars'
 **Telegram (`bot`)**
 
 1. You send a voice note, audio, video, video note, or an audio/video document.
-2. The bot asks what to do, with buttons: **📝 Matnga o'girish** (transcribe), **🎵 Ovozini olish** (a video's sound as an MP3) and **✂️ Kesish** (cut). Nothing starts on its own.
+2. The bot asks what to do, with buttons: **📝 Matnga o'girish** (transcribe), **🎵 Ovozini olish** (a video's sound as an MP3), **🗜 Siqish** (the same video in a smaller file) and **✂️ Kesish** (cut). Nothing starts on its own.
 3. Transcribe: one status message edited as the job moves (queued, downloading, optimizing, transcribing), then the transcript as a reply to your file — a message, or `transcript-<id>.txt` when it's too long for one.
 4. A YouTube link starts transcribing right away: the status message shows the video's title, the download, then `N/M parts done`; the transcript comes back as `transcript-<id>.txt` with the title as its caption.
-5. Cut: opens the [Cho'rtkesar](https://github.com/muslimbe/chortkesar) Mini App with that file (set `TRIM_APP_URL`; it runs on this bot's token). Over 20 MB, Telegram won't hand the file to bots, so the Mini App opens its own file picker; a [local Bot API server](#files-over-20-mb) raises that to 2 GB.
+5. Compress: the video comes back as an MP4 of at most 1080p and 30 frames a second. A screen recording shrinks 30 times and more; a 17-minute one takes about 8 minutes on a two-core server.
+6. Cut: opens the [Cho'rtkesar](https://github.com/muslimbe/chortkesar) Mini App with that file (set `TRIM_APP_URL`; it runs on this bot's token). Over 20 MB, Telegram won't hand the file to bots, so the Mini App opens its own file picker; a [local Bot API server](#files-over-20-mb) raises that to 2 GB.
 
 Only the admin and allowlisted users get answers; anyone else is told once that they aren't authorized, with their ID to pass to the admin. `/whoami` shows anyone their ID. The admin manages the list with `/allow <id>`, `/deny <id>` and `/list`; it is kept in the `bot-data` docker volume.
 
